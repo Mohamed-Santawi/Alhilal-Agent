@@ -19,6 +19,13 @@ export const MENU_IDS = {
   order: (orderId: string) => `order:${orderId}`,
 };
 
+/** Default "where next?" buttons under bot messages. */
+export const NAV_BUTTONS = [
+  { id: "act:menu", title: "القائمة الرئيسية" },
+  { id: "act:my_orders", title: "طلباتي" },
+  { id: "act:human", title: "التحدث مع موظف" },
+];
+
 export async function sendMainMenu(to: string, greeting: string) {
   return wa.list(to, greeting, "اختر الخدمة", [
     {

@@ -4,7 +4,7 @@ import { getOrCreateConversation, getOrCreateCustomer, logInbound, logOutbound, 
 import { GROUPS, MENU_IDS, sendGroupMenu, sendMainMenu, type GroupKey } from "./menu";
 import { registrationSummary, saveRegistration } from "./registration";
 import { handleChatRegistration, startRegistration } from "./registration-chat";
-import { onRegistered, proceedWithQuote, QUOTE_IDS, requestService, sendMyOrders, sendOrderDetail, sendQuoteLink } from "./quotes";
+import { onRegistered, proceedWithQuote, QUOTE_IDS, requestService, sendMyOrders, sendOrderDetail, sendQuoteDetail, sendQuoteLink } from "./quotes";
 import { handoffToHuman, isHumanMode } from "./handoff";
 import { agentEnabled, runAgent } from "../ai/agent";
 
@@ -68,6 +68,7 @@ export async function handleIncoming(msg: Inbound) {
   }
   if (id === MENU_IDS.myOrders) return sendMyOrders(customer, conv);
   if (id.startsWith("order:")) return sendOrderDetail(customer, conv, id.slice("order:".length));
+  if (id.startsWith("q:")) return sendQuoteDetail(customer, conv, id.slice(2));
   if (id === MENU_IDS.menu) {
     await sendMainMenu(msg.waId, "كيف يمكننا مساعدتك؟ اختر من القائمة 👇");
     return logOutbound(conv.id, undefined, "interactive", "[القائمة الرئيسية]");

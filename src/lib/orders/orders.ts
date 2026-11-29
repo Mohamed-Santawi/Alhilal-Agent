@@ -261,6 +261,71 @@ export async function orderDetailText(orderId: string, customerId: string): Prom
   ].filter((x) => x !== null).join("\n");
 }
 
+const ddmm = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Riyadh", day: "2-digit", month: "2-digit" });
+const PORTS_AR: Record<string, string> = { dammam: "ميناء الدمام", riyadh: "الميناء الجاف بالرياض", jeddah: "ميناء جدة الإسلامي" };
+const SERVICES_AR: Record<string, string> = { customs: "التخليص الجمركي", certificates: "استخراج الشهادات", full: "تولّي جميع الإجراءات" };
+
+/** Quotes and container requests that are still open (not yet an order), for «طلباتي». */
+export async function customerOpenQuotesList(customerId: string) {
+  const r = await db().from("shipping_quotes").select("id, code, kind, status, total, valid_until")
+    .eq("customer_id", customerId).in("status", ["estimate", "requested"]).order("created_at", { ascending: false }).limit(8);
+  const now = Date.now();
+  return (r.data ?? [])
+    .filter((q) => (q.kind === "fcl" && q.total === null) || new Date(q.valid_until).getTime() > now)
+    .slice(0, 6)
+    .map((q) => ({
+      id: `q:${q.id}`,
+      title: q.code,
+      description: q.kind === "fcl"
+        ? q.total === null ? "طلب حاوية — بانتظار عرض السعر" : `عرض حاوية: ${sar(q.total)} ريال — بانتظار موافقتك`
+        : `تسعيرة ${q.kind === "air" ? "جوي" : "LCL"}: ${sar(q.total)} ريال — صالحة حتى ${ddmm(q.valid_until)}`,
+    }));
+}
+
+/** Details of one quote / container request, with the buttons that fit its state. */
+export async function quoteDetail(quoteId: string, customerId: string) {
+  const r = await db().from("shipping_quotes").select("*").eq("id", quoteId).maybeSingle();
+  const q = r.data;
+  if (!q || q.customer_id !== customerId) return null;
+  const items = (q.items as { product: string; category_ar: string }[] | null) ?? [];
+  const b = (q.breakdown ?? {}) as { containers?: { name_ar: string; count: number }[]; cartons_count?: number };
+  const expired = q.kind !== "fcl" || q.total !== null ? new Date(q.valid_until) < new Date() : false;
+  const order = q.status === "accepted" ? (await db().from("orders").select("id, code").eq("quote_id", q.id).maybeSingle()).data : null;
+
+  const state =
+    order ? `✅ تم تحويلها إلى الطلب ${order.code}`
+    : q.kind === "fcl" && q.total === null ? "⏳ بانتظار عرض السعر من فريقنا (خلال 24 ساعة)"
+    : expired || q.status === "expired" ? "⌛ انتهت الصلاحية"
+    : q.kind === "fcl" ? "💼 عرض السعر جاهز وبانتظار موافقتك"
+    : "بانتظار ضغطك على «إكمال الطلب»";
+
+  const text = [
+    `🧾 *${q.code}* — ${KIND_AR[q.kind] ?? "شحن"}`,
+    ``,
+    items.length ? `المنتجات: ${items.map((i) => i.product).join("، ")}` : null,
+    b.cartons_count ? `الكراتين: ${b.cartons_count} | الحجم: ${Number(q.cbm ?? 0).toFixed(3)} CBM` : null,
+    b.containers?.length ? `الحاوية: ${b.containers.map((c) => `${c.name_ar} × ${c.count}`).join("، ")}` : null,
+    q.dest_port ? `ميناء الوصول: ${PORTS_AR[q.dest_port] ?? q.dest_port}` : null,
+    q.city ? `${q.kind === "fcl" ? "مدينة الاستلام" : "التوصيل إلى"}: ${q.city}` : null,
+    q.kind === "fcl" ? `الخدمات: ${((q.services as string[] | null) ?? []).map((x) => SERVICES_AR[x] ?? x).join("، ") || "الشحن فقط"}` : null,
+    q.total !== null ? `الإجمالي: *${sar(q.total)} ريال* شامل الضريبة` : null,
+    q.total !== null && !order ? `صالح حتى: ${ddmm(q.valid_until)}` : null,
+    ``,
+    `الحالة: ${state}`,
+  ].filter((x) => x !== null).join("\n");
+
+  const myOrders = { id: "act:my_orders", title: "طلباتي" };
+  const human = { id: "act:human", title: "التحدث مع موظف" };
+  const menu = { id: "act:menu", title: "القائمة الرئيسية" };
+  const buttons =
+    order ? [{ id: `order:${order.id}`, title: "تفاصيل الطلب" }, myOrders, menu]
+    : expired || q.status === "expired" ? [{ id: "act:quote", title: "حاسبة أسعار الشحن" }, myOrders, human]
+    : q.kind === "fcl" && q.total === null ? [myOrders, human, menu]
+    : q.kind === "fcl" ? [{ id: `quote:go:${q.id}`, title: "قبول العرض" }, human, myOrders]
+    : [{ id: `quote:go:${q.id}`, title: "إكمال الطلب" }, myOrders, human];
+  return { text, buttons };
+}
+
 /** Compact data for the AI agent. */
 export async function customerOrdersData(customerId: string) {
   const [orders, stages] = await Promise.all([

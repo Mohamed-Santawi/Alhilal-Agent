@@ -43,6 +43,19 @@ export const wa = {
     });
   },
 
+  /** A message with one button that opens a URL (calculator, registration form). */
+  ctaUrl: (to: string, body: string, buttonText: string, url: string, footer?: string) =>
+    callApi({
+      to,
+      type: "interactive",
+      interactive: {
+        type: "cta_url",
+        body: { text: body },
+        ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
+        action: { name: "cta_url", parameters: { display_text: buttonText.slice(0, 20), url } },
+      },
+    }),
+
   list: (to: string, body: string, buttonLabel: string, sections: ListSection[]) => {
     const rows = sections.reduce((n, s) => n + s.rows.length, 0);
     if (rows > 10) throw new Error(`WhatsApp list allows max 10 rows, got ${rows}`);

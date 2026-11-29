@@ -122,6 +122,7 @@ export async function createAndSendQuote(input: ShipmentInput): Promise<QuoteOk 
   await sendWa(input.customerId, quoteMessage({ code: quote.code, valid_until, b, notes }), [
     { id: PROCEED(quote.id), title: "إكمال الطلب" },
     { id: AGAIN, title: "تسعيرة جديدة" },
+    { id: "act:human", title: "التحدث مع موظف" },
   ]);
 
   const cust = await db().from("customers").select("registration_complete").eq("id", input.customerId).single();
@@ -191,7 +192,11 @@ export async function createFclRequest(input: ShipmentInput): Promise<FclOk | Sh
     code: q.code, containers: named, port, city,
     items: items.map((i) => ({ product: i.product, category_ar: i.category_ar, cartons_count: measure(i.cartons, 6000).cartons_count })),
     services,
-  }));
+  }), [
+    { id: `q:${q.id}`, title: "تفاصيل الطلب" },
+    { id: "act:my_orders", title: "طلباتي" },
+    { id: "act:menu", title: "القائمة الرئيسية" },
+  ]);
 
   return { ok: true, type: "fcl", code: q.code };
 }
