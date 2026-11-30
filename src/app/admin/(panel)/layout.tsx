@@ -9,9 +9,10 @@ export const metadata: Metadata = { title: "لوحة الإدارة | هلال �
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const me = await requireStaff();
-  const [tasks, chats] = await Promise.all([
+  const [tasks, chats, pays] = await Promise.all([
     db().from("tasks").select("id", { count: "exact", head: true }).in("status", ["open", "in_progress", "escalated"]),
     db().from("staff_inbox").select("id", { count: "exact", head: true }).eq("mode", "human").gt("unread", 0),
+    db().from("payments").select("id", { count: "exact", head: true }).eq("status", "pending_review"),
   ]);
 
   return (
@@ -31,6 +32,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             <NavLink href="/admin/inbox" count={chats.count ?? 0}>المحادثات</NavLink>
             <NavLink href="/admin/tasks" count={tasks.count ?? 0}>المهام</NavLink>
             <NavLink href="/admin/orders">الطلبات</NavLink>
+            <NavLink href="/admin/payments" count={pays.count ?? 0}>المدفوعات</NavLink>
             <NavLink href="/admin/quotes">التسعيرات</NavLink>
             <NavLink href="/admin/customers">العملاء</NavLink>
             {PRICING_ROLES.includes(me.role) && <NavLink href="/admin/pricing">الأسعار</NavLink>}

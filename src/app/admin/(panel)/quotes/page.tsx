@@ -18,7 +18,7 @@ export default async function Quotes({ searchParams }: { searchParams: Promise<{
     <>
       <PageTitle title="التسعيرات وطلبات الحاويات" hint="كل تسعيرة حسبها عميل من الحاسبة أو من المحادثة، وكل طلب حاوية." />
       <div className="mb-4 flex flex-wrap gap-2">
-        <Tabs base="/admin/quotes" param="s" value={s} keep={{ k }} items={[["all", "الكل"], ["accepted", "طلبات مؤكدة"], ["requested", "طلبات حاويات"], ["estimate", "تسعيرات فقط"], ["expired", "منتهية"]]} />
+        <Tabs base="/admin/quotes" param="s" value={s} keep={{ k }} items={[["all", "الكل"], ["accepted", "طلبات مؤكدة"], ["requested", "طلبات عرض سعر"], ["estimate", "تسعيرات فقط"], ["expired", "منتهية"]]} />
         <Tabs base="/admin/quotes" param="k" value={k} keep={{ s }} items={[["all", "كل الأنواع"], ["air", "جوي"], ["lcl", "LCL"], ["fcl", "حاويات"]]} />
       </div>
       {!data?.length ? <Empty>لا توجد تسعيرات.</Empty> : (

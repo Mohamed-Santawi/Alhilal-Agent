@@ -45,7 +45,7 @@ export default function PricingView({ data }: { data: PricingData }) {
       )}
 
       {/* ---------------- Air / LCL — one table ---------------- */}
-      <Card title="أسعار الشحن الجوي والبحري الجزئي LCL" hint="الأسعار قبل الضريبة، وشاملة التخليص والتوصيل إلى الباب. الخانة الفارغة تعني أن طريقة الشحن غير متاحة لهذا النوع. التسعيرات المرسلة سابقاً للعملاء لا تتغير.">
+      <Card title="أسعار الشحن الجوي والبحري الجزئي LCL" hint="الأسعار قبل الضريبة، وشاملة التخليص والتوصيل إلى الباب. الخانة الفارغة تعني أن طريقة الشحن غير متاحة لهذا النوع (مثال: البطاريات بدون سعر جوي). «منتجات خاصة» لا يظهر لها سعر فوري وتصل كطلب تسعير. «حاوية مستقلة فقط» تظهر في الحاويات فقط. التسعيرات المرسلة سابقاً للعملاء لا تتغير.">
         <ActionForm action={saveRatesTable} className="space-y-4">
           <div className="flex flex-wrap items-center gap-6 rounded-xl bg-[#FBF6EA] px-4 py-3">
             <span className="text-sm font-bold text-[#0B1B3A]">الحد الأدنى للشحنة:</span>
@@ -56,11 +56,12 @@ export default function PricingView({ data }: { data: PricingData }) {
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[900px] text-sm">
               <thead className="bg-slate-50 text-xs text-slate-500">
                 <tr>
                   <th className="px-3 py-2 text-right font-medium">نوع البضاعة</th>
                   <th className="px-3 py-2 text-right font-medium">الوصف (يظهر للعميل)</th>
+                  <th className="w-40 px-3 py-2 text-right font-medium">طريقة التسعير</th>
                   <th className="w-32 px-3 py-2 text-center font-medium">جوي ✈️<br />ريال / كجم</th>
                   <th className="w-32 px-3 py-2 text-center font-medium">بحري LCL 🚢<br />ريال / CBM</th>
                   <th className="w-16 px-3 py-2 text-center font-medium">ظاهر</th>
@@ -73,6 +74,13 @@ export default function PricingView({ data }: { data: PricingData }) {
                     <tr key={c.key} className={c.active ? "" : "bg-slate-50 text-slate-400"}>
                       <td className="px-3 py-2"><input name={`name_${c.key}`} defaultValue={c.name_ar} className={`${input} font-bold`} /></td>
                       <td className="px-3 py-2"><input name={`hint_${c.key}`} defaultValue={c.hint_ar ?? ""} className={input} /></td>
+                      <td className="px-3 py-2">
+                        <select name={`handling_${c.key}`} defaultValue={c.handling ?? "standard"} className={input}>
+                          <option value="standard">سعر فوري</option>
+                          <option value="special">منتجات خاصة (طلب تسعير)</option>
+                          <option value="fcl_only">حاوية مستقلة فقط</option>
+                        </select>
+                      </td>
                       <td className="px-3 py-2"><input name={`price_${c.key}_air`} inputMode="decimal" dir="ltr" defaultValue={air ? n(air.unit_price) : ""} placeholder="—" className={`${input} text-center`} /></td>
                       <td className="px-3 py-2"><input name={`price_${c.key}_sea`} inputMode="decimal" dir="ltr" defaultValue={sea ? n(sea.unit_price) : ""} placeholder="—" className={`${input} text-center`} /></td>
                       <td className="px-3 py-2 text-center"><input type="checkbox" name={`active_${c.key}`} defaultChecked={c.active} className="h-4 w-4 accent-[#B8923B]" /></td>
@@ -188,6 +196,16 @@ export default function PricingView({ data }: { data: PricingData }) {
             <label><span className="mb-1 block text-xs text-slate-500">مدة الوصول — جوي (تظهر للعميل)</span><input name="transit_air_ar" defaultValue={s.transit_air_ar ?? ""} className={input} /></label>
             <label><span className="mb-1 block text-xs text-slate-500">مدة الوصول — بحري (تظهر للعميل)</span><input name="transit_sea_ar" defaultValue={s.transit_sea_ar ?? ""} className={input} /></label>
             <label className="md:col-span-2"><span className="mb-1 block text-xs text-slate-500">تنبيه الجمارك (يظهر مع كل تسعيرة)</span><input name="customs_notice_ar" defaultValue={s.customs_notice_ar ?? ""} className={input} /></label>
+          </div>
+          <div className="rounded-xl bg-[#FBF6EA] p-3">
+            <p className="mb-2 text-sm font-bold text-[#0B1B3A]">💳 الحساب البنكي (يظهر للعميل مع كل طلب بانتظار الدفع)</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label><span className="mb-1 block text-xs text-slate-500">اسم البنك</span><input name="bank_name" defaultValue={s.bank_name ?? ""} placeholder="مثال: مصرف الراجحي" className={input} /></label>
+              <label><span className="mb-1 block text-xs text-slate-500">اسم صاحب الحساب</span><input name="bank_account_name" defaultValue={s.bank_account_name ?? ""} className={input} /></label>
+              <label><span className="mb-1 block text-xs text-slate-500">الآيبان</span><input name="bank_iban" defaultValue={s.bank_iban ?? ""} dir="ltr" placeholder="SA0000000000000000000000" className={input} /></label>
+              <label><span className="mb-1 block text-xs text-slate-500">ملاحظة (اختياري)</span><input name="bank_note" defaultValue={s.bank_note ?? ""} placeholder="مثال: التحويل خلال 48 ساعة من الطلب" className={input} /></label>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">إذا تُرك الآيبان فارغاً، تصل للعميل رسالة «سيتواصل معك فريقنا بتفاصيل الدفع».</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="prices_are_samples" defaultChecked={s.prices_are_samples} className="h-4 w-4 accent-[#B8923B]" /> إظهار «أسعار تجريبية» للعملاء</label>

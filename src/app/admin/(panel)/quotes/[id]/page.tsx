@@ -9,7 +9,8 @@ import { ActionForm, SaveButton } from "../../../ui";
 
 const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#D4AF5A] focus:ring-2 focus:ring-[#D4AF5A]/30";
 
-type Item = { category_ar: string; product: string; cartons: Carton[]; photos: string[] };
+type Item = { category_ar: string; product: string; cartons: Carton[]; photos: string[]; specs?: string; sfda?: string };
+const SFDA_AR: Record<string, string> = { yes: "مسجّل في هيئة الغذاء والدواء ✅", no: "غير مسجّل في هيئة الغذاء والدواء ❌", unknown: "التسجيل في الهيئة: لا يعرف" };
 type Line = { name_ar: string; value: number; kind?: string; amount?: number };
 
 export default async function QuoteDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -29,6 +30,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const url = (p: string) => signed.data?.find((x) => x.path === p)?.signedUrl ?? undefined;
   const [label, tone] = QUOTE_STATUS[q.status] ?? [q.status, "gray"];
   const order = (await db().from("orders").select("id, code").eq("quote_id", id).maybeSingle()).data;
+  const special = !!(q.breakdown as { special?: boolean } | null)?.special;
   const containers = (q.containers as { key: string; count: number; name_ar?: string }[] | null) ?? [];
   const named = (b.containers as { name_ar: string; count: number }[] | undefined) ?? containers.map((c) => ({ name_ar: c.key, count: c.count }));
 
@@ -37,7 +39,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href="/admin/quotes" className="text-xs text-slate-400 hover:text-slate-600">→ التسعيرات</Link>
-          <h1 className="text-xl font-extrabold text-[#0B1B3A]"><span dir="ltr">{q.code}</span> · {KIND_AR[q.kind] ?? q.kind} <Badge tone={tone}>{label}</Badge></h1>
+          <h1 className="text-xl font-extrabold text-[#0B1B3A]"><span dir="ltr">{q.code}</span> · {KIND_AR[q.kind] ?? q.kind} {special && <Badge tone="amber">منتجات خاصة</Badge>} <Badge tone={tone}>{label}</Badge></h1>
           <p className="text-sm text-slate-500">{stamp(q.created_at)} · {cu.full_name ?? "عميل غير مسجّل"} ({cu.code}) <span dir="ltr">+{cu.wa_id}</span></p>
         </div>
         <div className="flex gap-2">
@@ -46,7 +48,12 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
-      {q.kind === "fcl" && q.status !== "accepted" && (
+      {special && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-900">
+          ⚠️ منتجات خاصة (هيئة الغذاء والدواء / بودرة / سوائل): تواصل مع العميل وتأكد من المستندات قبل إرسال السعر.
+        </p>
+      )}
+      {(q.kind === "fcl" || special) && q.status !== "accepted" && (
         <Card title={q.offered_at ? "عرض السعر (أُرسل — يمكنك إرسال عرض معدّل)" : "إرسال عرض سعر للعميل"}>
           {q.offered_at && <p className="mb-3 text-sm text-slate-600">آخر عرض: <b>{sar(q.total)} ريال</b> شامل الضريبة · {stamp(q.offered_at)} · صالح حتى {stamp(q.valid_until)}</p>}
           <ActionForm action={fclOffer} className="flex flex-wrap items-end gap-2">
@@ -59,7 +66,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
         </Card>
       )}
 
-      {q.kind !== "fcl" && !order && q.total !== null && q.status !== "expired" && (
+      {q.kind !== "fcl" && !special && !order && q.total !== null && q.status !== "expired" && (
         <Card>
           <ActionForm action={orderFromQuote} confirm="إنشاء طلب من هذه التسعيرة وإبلاغ العميل؟" className="flex flex-wrap items-center justify-between gap-3">
             <input type="hidden" name="quote_id" value={id} />
@@ -87,6 +94,12 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           {items.map((it, i) => (
             <div key={i} className="rounded-xl border border-slate-200 p-3">
               <p className="font-bold text-[#0B1B3A]">{i + 1}. {it.product} <span className="text-sm font-normal text-slate-500">({it.category_ar})</span></p>
+              {(it.specs || it.sfda) && (
+                <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">
+                  {it.specs && <p><b>المواصفات:</b> {it.specs}</p>}
+                  {it.sfda && <p>{SFDA_AR[it.sfda] ?? it.sfda}</p>}
+                </div>
+              )}
               {!!it.photos?.length && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {it.photos.map((p) => url(p) && (

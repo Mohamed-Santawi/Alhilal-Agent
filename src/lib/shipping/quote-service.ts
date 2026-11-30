@@ -7,11 +7,12 @@ import {
   quoteMessage, serviceName, validateCartons, type Carton, type Kind, type Notes, type PricedItem, type QuoteBreakdown,
 } from "./pricing";
 import {
-  getActiveSurcharges, getCategoryNames, getCurrentRates, getShippingSettings, listContainerOptions, listMainCities,
+  getActiveSurcharges, getCategoryInfo, getCurrentRates, getShippingSettings, listContainerOptions, listMainCities,
   saveQuote, transitFor, type StoredItem,
 } from "./repo";
 
-export type ItemInput = { category: string; product: string; cartons: Carton[]; photos?: string[] };
+export type SfdaStatus = "yes" | "no" | "unknown";
+export type ItemInput = { category: string; product: string; cartons: Carton[]; photos?: string[]; specs?: string; sfda?: SfdaStatus };
 export type ShipmentInput = {
   customerId: string;
   kind: Kind;
@@ -31,7 +32,7 @@ export type QuoteOk = {
   quote: { id: string; code: string; valid_until: string };
   b: QuoteBreakdown; notes: Notes; registered: boolean; samples: boolean;
 };
-export type FclOk = { ok: true; type: "fcl"; code: string };
+export type FclOk = { ok: true; type: "fcl" | "special"; code: string };
 export type ShipErr = { ok: false; error: string };
 
 /** Ids of the buttons under a quote (kept here to avoid a dependency on the bot layer). */
@@ -46,22 +47,32 @@ async function validateItems(input: ShipmentInput): Promise<StoredItem[] | strin
   const items = input.items ?? [];
   if (!items.length) return "أضف منتجاً واحداً على الأقل";
   if (items.length > LIMITS.maxItems) return `أقصى عدد للمنتجات ${LIMITS.maxItems}`;
-  const names = await getCategoryNames([...new Set(items.map((i) => String(i.category)))]);
+  const names = await getCategoryInfo([...new Set(items.map((i) => String(i.category)))]);
 
   const out: StoredItem[] = [];
   for (const [i, it] of items.entries()) {
     const label = `المنتج ${i + 1}`;
     const product = clean(it.product, 120);
     if (!product) return `${label}: يرجى كتابة اسم المنتج`;
-    const category_ar = names.get(String(it.category));
-    if (!category_ar) return `${label}: يرجى اختيار نوع البضاعة`;
+    const cat = names.get(String(it.category));
+    if (!cat) return `${label}: يرجى اختيار نوع البضاعة`;
+    const category_ar = cat.name_ar;
+    if (cat.handling === "fcl_only" && input.kind !== "fcl") return `«${category_ar}» تُشحن في حاوية مستقلة فقط، يرجى اختيار الحاوية الكاملة`;
     const cartons = (it.cartons ?? []).map(toCarton);
     const err = validateCartons(cartons, label);
     if (err) return err;
     const photos = (it.photos ?? []).map(String).filter((p) => p.startsWith(`${input.customerId}/`) && !p.includes(".."));
     if (input.requirePhotos && !photos.length) return `${label}: يرجى إرفاق صورة واحدة على الأقل للمنتج`;
     if (photos.length > LIMITS.maxPhotos) return `${label}: أقصى عدد للصور ${LIMITS.maxPhotos}`;
-    out.push({ category_key: String(it.category), category_ar, product, cartons, photos });
+    // Special goods (supplements, skincare…) need specifications for the team to price them
+    let specs: string | undefined, sfda: SfdaStatus | undefined;
+    if (cat.handling === "special") {
+      specs = clean(it.specs, 600) || undefined;
+      sfda = (["yes", "no", "unknown"] as const).find((x) => x === it.sfda);
+      if (input.requirePhotos && (!specs || specs.length < 5)) return `${label}: يرجى كتابة مواصفات المنتج`;
+      if (input.requirePhotos && !sfda) return `${label}: هل المنتج مسجّل في هيئة الغذاء والدواء؟`;
+    }
+    out.push({ category_key: String(it.category), category_ar, product, cartons, photos, handling: cat.handling, ...(specs ? { specs } : {}), ...(sfda ? { sfda } : {}) });
   }
   return out;
 }
@@ -89,12 +100,14 @@ export function submitShipment(input: ShipmentInput): Promise<QuoteOk | FclOk | 
 /**
  * Air / LCL: validate → price with the engine → save → send the quote on WhatsApp with "proceed" buttons.
  */
-export async function createAndSendQuote(input: ShipmentInput): Promise<QuoteOk | ShipErr> {
+export async function createAndSendQuote(input: ShipmentInput): Promise<QuoteOk | FclOk | ShipErr> {
   const kind = input.kind as "air" | "lcl";
   const city = clean(input.city, 80);
   if (!city) return { ok: false, error: "يرجى تحديد مدينة التوصيل" };
   const items = await validateItems(input);
   if (typeof items === "string") return { ok: false, error: items };
+  // Special goods (SFDA-related etc.) have no instant price → pricing request for the team
+  if (items.some((i) => i.handling === "special")) return createSpecialRequest(input, kind, city, items);
 
   const mode = modeOf(kind);
   const [settings, surcharges, cities, rates] = await Promise.all([
@@ -199,4 +212,47 @@ export async function createFclRequest(input: ShipmentInput): Promise<FclOk | Sh
   ]);
 
   return { ok: true, type: "fcl", code: q.code };
+}
+
+/**
+ * Air / LCL shipment with special goods: no price — save a pricing request, open a task, tell the customer
+ * which documents may be needed. Staff later sends an offer from the panel (same flow as containers).
+ */
+async function createSpecialRequest(input: ShipmentInput, kind: "air" | "lcl", city: string, items: StoredItem[]): Promise<FclOk | ShipErr> {
+  const [settings, cities] = await Promise.all([getShippingSettings(), listMainCities()]);
+  const total = measure(items.flatMap((i) => i.cartons), settings.air_volumetric_divisor);
+  const is_remote = isRemoteCity(city, cities);
+  const breakdown = {
+    kind, special: true, ...total, city, is_remote,
+    items: items.map((i) => ({ category_ar: i.category_ar, product: i.product, special: i.handling === "special", ...measure(i.cartons, settings.air_volumetric_divisor) })),
+  };
+  const valid_until = new Date(Date.now() + settings.quote_validity_days * 86_400_000).toISOString();
+  const q = await saveQuote({
+    customer_id: input.customerId, kind, items, cbm: total.cbm, actual_kg: total.actual_kg,
+    chargeable: kind === "lcl" ? total.cbm : Math.max(total.actual_kg, total.volumetric_kg),
+    breakdown, subtotal: null, vat_amount: null, total: null, valid_until, status: "requested", city, is_remote,
+  });
+
+  const cust = await db().from("customers").select("code, full_name, wa_id").eq("id", input.customerId).single();
+  await createTask({
+    customer_id: input.customerId, type: "special_request", quote_id: q.id,
+    title: `تسعير منتجات خاصة ${q.code} من ${cust.data?.full_name ?? cust.data?.code ?? ""} (${cust.data?.wa_id ?? ""}) — ${kind === "air" ? "جوي" : "LCL"} — ${items.map((i) => i.product).join("، ")} — ${city}`,
+  });
+  await audit(input.customerId, "special.requested", "shipping_quotes", q.id, { code: q.code });
+
+  await sendWa(input.customerId, [
+    `📋 *تم استلام طلب التسعير* — ${q.code}`,
+    ``,
+    `الشحن: ${kind === "air" ? "جوي ✈️" : "بحري جزئي LCL 🚢"}`,
+    `المنتجات: ${items.map((i) => `${i.product} (${i.category_ar})`).join("، ")}`,
+    `التوصيل إلى: ${city}`,
+    ``,
+    `هذه المنتجات تحتاج إلى تسعير خاص، وسيتواصل معك فريقنا خلال 24 ساعة.`,
+    `قد نطلب بعض المستندات، مثل: شهادة تسجيل المنتج في هيئة الغذاء والدواء، وشهادات المصنع، وإذن التسويق من المصنع، وتفويضاً باسم شركتك.`,
+  ].join("\n"), [
+    { id: `q:${q.id}`, title: "تفاصيل الطلب" },
+    { id: "act:my_orders", title: "طلباتي" },
+    { id: "act:menu", title: "القائمة الرئيسية" },
+  ]);
+  return { ok: true, type: "special", code: q.code };
 }

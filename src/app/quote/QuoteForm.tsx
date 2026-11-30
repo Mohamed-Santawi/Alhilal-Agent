@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 import { FCL_SERVICES, PORTS, type Kind, type QuoteBreakdown } from "@/lib/shipping/pricing";
 
-type Category = { key: string; name_ar: string; hint_ar: string | null; kinds: Kind[] };
+type Category = { key: string; name_ar: string; hint_ar: string | null; kinds: Kind[]; handling?: "standard" | "special" | "fcl_only" };
 type Container = { key: string; name_ar: string; hint_ar: string | null };
 type Row = { qty: string; l: string; w: string; h: string; kg: string };
 type Photo = { id: string; preview: string; path?: string; error?: string };
-type Item = { id: string; category: string; product: string; rows: Row[]; photos: Photo[] };
+type Item = { id: string; category: string; product: string; rows: Row[]; photos: Photo[]; specs: string; sfda: "" | "yes" | "no" | "unknown" };
 type QuoteResult = { type: "quote"; quote: { id: string; code: string; valid_until: string }; b: QuoteBreakdown; notes: { transit: string; customs_notice: string }; registered: boolean; samples: boolean };
-type FclResult = { type: "fcl"; code: string };
+type FclResult = { type: "fcl" | "special"; code: string };
 type StepKey = "method" | "products" | "destination" | "services" | "review";
 
 const STEP_LABEL: Record<StepKey, string> = { method: "طريقة الشحن", products: "المنتجات", destination: "التوصيل", services: "الخدمات", review: "المراجعة" };
@@ -18,7 +18,7 @@ const MAX_ITEMS = 10, MAX_PHOTOS = 3, OTHER = "__other__";
 
 const emptyRow = (): Row => ({ qty: "", l: "", w: "", h: "", kg: "" });
 const uid = () => Math.random().toString(36).slice(2, 10);
-const newItem = (): Item => ({ id: uid(), category: "", product: "", rows: [emptyRow()], photos: [] });
+const newItem = (): Item => ({ id: uid(), category: "", product: "", rows: [emptyRow()], photos: [], specs: "", sfda: "" });
 const latin = (s: string) => s.replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c))).replace(/[٫,]/g, ".");
 const n = (s: string) => Number(latin(s.trim()));
 const sar = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -74,6 +74,8 @@ export default function QuoteForm(props: {
   const remote = !!cities.length && cityPick === OTHER && !!cityOther.trim();
   const catName = (k: string) => categories.find((c) => c.key === k)?.name_ar ?? "";
   const usable = categories.filter((c) => !kind || c.kinds.includes(kind));
+  const isSpecial = (k: string) => categories.find((c) => c.key === k)?.handling === "special";
+  const hasSpecial = kind !== "fcl" && items.some((i) => isSpecial(i.category));
 
   const totals = useMemo(() => measure(items.flatMap((i) => i.rows), divisor), [items, divisor]);
 
@@ -116,6 +118,8 @@ export default function QuoteForm(props: {
         if (!it.category) return `${p}يرجى اختيار نوع البضاعة`;
         if (kind && !usable.some((c) => c.key === it.category)) return `${p}هذا النوع غير متاح لطريقة الشحن المختارة`;
         if (!it.product.trim()) return `${p}يرجى كتابة اسم المنتج`;
+        if (isSpecial(it.category) && it.specs.trim().length < 5) return `${p}يرجى كتابة مواصفات المنتج`;
+        if (isSpecial(it.category) && !it.sfda) return `${p}هل المنتج مسجّل في هيئة الغذاء والدواء؟`;
         if (!it.photos.length) return `${p}يرجى إرفاق صورة واحدة على الأقل`;
         if (it.photos.some((ph) => !ph.path && !ph.error)) return "يرجى الانتظار حتى يكتمل رفع الصور";
         if (it.photos.some((ph) => ph.error)) return `${p}احذف الصورة التي لم تُرفع ثم أعد المحاولة`;
@@ -148,6 +152,7 @@ export default function QuoteForm(props: {
           token, kind, city,
           items: items.map((it) => ({
             category: it.category, product: it.product.trim(),
+            ...(isSpecial(it.category) ? { specs: it.specs.trim(), sfda: it.sfda } : {}),
             cartons: it.rows.map((r) => ({ qty: n(r.qty), l: n(r.l), w: n(r.w), h: n(r.h), kg: n(r.kg) })),
             photos: it.photos.map((p) => p.path).filter(Boolean),
           })),
@@ -181,13 +186,14 @@ export default function QuoteForm(props: {
   }
 
   // =================== Results ===================
-  if (result?.type === "fcl") {
+  if (result?.type === "fcl" || result?.type === "special") {
     return (
       <div className="space-y-5 py-4 text-center">
-        <div className="text-5xl">📦</div>
-        <h2 className="text-xl font-bold text-[#0B1B3A]">تم استلام طلب الحاوية</h2>
+        <div className="text-5xl">{result.type === "fcl" ? "📦" : "📋"}</div>
+        <h2 className="text-xl font-bold text-[#0B1B3A]">{result.type === "fcl" ? "تم استلام طلب الحاوية" : "تم استلام طلب التسعير"}</h2>
         <p className="font-bold text-[#B8923B]" dir="ltr">{result.code}</p>
         <p className="leading-8 text-slate-600">سيتواصل معك أحد أعضاء فريقنا خلال 24 ساعة بعرض السعر والتفاصيل.<br />📩 أُرسلت نسخة من الطلب إلى الواتساب.</p>
+        {result.type === "special" && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-900">قد نطلب بعض المستندات، مثل شهادة تسجيل المنتج في هيئة الغذاء والدواء، وشهادات المصنع، وإذن التسويق، وتفويضاً باسم شركتك.</p>}
         <button onClick={restart} className={btnGhost}>طلب جديد</button>
       </div>
     );
@@ -279,7 +285,8 @@ export default function QuoteForm(props: {
           </div>
 
           {method === "air" && (
-            <Info>يُحسب بالكيلو على أساس الأعلى بين الوزن الفعلي والوزن الحجمي (الطول × العرض × الارتفاع ÷ {divisor})، والحد الأدنى 20 كجم. السعر شامل التخليص والتوصيل إلى الباب.</Info>
+            <Info>يُحسب بالكيلو على أساس الأعلى بين الوزن الفعلي والوزن الحجمي (الطول × العرض × الارتفاع ÷ {divisor})، والحد الأدنى 20 كجم. السعر شامل التخليص والتوصيل إلى الباب.<br />
+              ⚠️ البطاريات والأجهزة التي تحتوي على بطاريات، والمواد القابلة للاشتعال، غير مسموحة في الشحن الجوي.</Info>
           )}
 
           {method === "sea" && (
@@ -327,6 +334,26 @@ export default function QuoteForm(props: {
                   {usable.map((c) => <option key={c.key} value={c.key}>{c.name_ar}{c.hint_ar ? ` — ${c.hint_ar}` : ""}</option>)}
                 </select>
               </label>
+              {isSpecial(it.category) && (
+                <div className="space-y-3 rounded-xl bg-amber-50 p-3">
+                  <p className="text-xs leading-6 text-amber-900">
+                    منتجات خاصة: {kind !== "fcl" ? "لا يظهر لها سعر فوري. " : ""}يحتاج فريقنا إلى مواصفاتها لتسعيرها، وقد نطلب مستندات مثل شهادة تسجيل المنتج في هيئة الغذاء والدواء.
+                  </p>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-slate-700">مواصفات المنتج</span>
+                    <textarea value={it.specs} maxLength={600} rows={3} onChange={(e) => patchItem(it.id, { specs: e.target.value })}
+                      placeholder="مثال: كريم مرطب، عبوة 50 مل، المكونات الأساسية، بلد المنشأ، الماركة" className={input} />
+                  </label>
+                  <div>
+                    <span className="mb-1 block text-sm text-slate-700">هل المنتج مسجّل في هيئة الغذاء والدواء السعودية؟</span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([["yes", "نعم"], ["no", "لا"], ["unknown", "لا أعرف"]] as const).map(([v, l]) => (
+                        <button key={v} type="button" onClick={() => patchItem(it.id, { sfda: v })} className={`${card(it.sfda === v)} py-2 text-sm font-bold text-[#0B1B3A]`}>{l}</button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <label className="block">
                 <span className="mb-1 block text-sm text-slate-600">اسم المنتج</span>
@@ -473,6 +500,7 @@ export default function QuoteForm(props: {
             {kind === "fcl" && <Line k="عنوان المصنع" v={factory} />}
             {kind === "fcl" && <Line k="الخدمات" v={services.length ? services.map((s) => FCL_SERVICES.find((x) => x.key === s)?.name_ar).join("، ") : "الشحن فقط"} />}
           </dl>
+          {hasSpecial && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-900">📋 الشحنة تحتوي على منتجات خاصة، لذلك سيصل طلبك لفريقنا للتسعير ويتواصل معك خلال 24 ساعة.</p>}
           <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-900">⚠️ {customsNotice}</p>
         </div>
       )}
@@ -483,7 +511,7 @@ export default function QuoteForm(props: {
         {idx > 0 && <button type="button" onClick={back} className={`${btnGhost} w-1/3`}>رجوع</button>}
         {step === "review" ? (
           <button type="button" onClick={submit} disabled={busy} className={btnGold}>
-            {busy ? "يرجى الانتظار..." : kind === "fcl" ? "إرسال طلب الحاوية" : "احسب السعر"}
+            {busy ? "يرجى الانتظار..." : kind === "fcl" ? "إرسال طلب الحاوية" : hasSpecial ? "إرسال طلب التسعير" : "احسب السعر"}
           </button>
         ) : (
           <button type="button" onClick={next} className={btnGold}>التالي</button>

@@ -5,6 +5,8 @@ import { logOutbound, type Conversation, type Customer } from "../bot/repo";
 import { NAV_BUTTONS, sendMainMenu } from "../bot/menu";
 import { chat, type ChatMessage } from "./openrouter";
 import { contextNote, SYSTEM_PROMPT } from "./prompt";
+import { departmentsText } from "./classify";
+import { listDepartments } from "../bot/tasks";
 import { runTool, TOOL_DEFS, type ToolCtx } from "./tools";
 
 const HISTORY = 20;       // messages of context
@@ -88,7 +90,7 @@ export async function runAgent(customer: Customer, conv: Conversation, waMessage
     const messages: ChatMessage[] = [
       { role: "system", content: [
         { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-        { type: "text", text: contextNote(customer) },
+        { type: "text", text: `${contextNote(customer)}\n\nالأقسام (للتحويل إلى موظف عبر handoff_to_human، اختر القسم حسب موضوع العميل):\n${departmentsText(await listDepartments())}` },
       ] },
       ...(await loadHistory(conv.id)),
     ];

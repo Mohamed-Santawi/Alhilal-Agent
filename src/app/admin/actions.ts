@@ -58,9 +58,11 @@ export async function saveRatesTable(_: ActionResult, fd: FormData): Promise<Act
       // 1. category info
       const name_ar = get(`name_${c.key}`), hint_ar = get(`hint_${c.key}`) || null, active = fd.get(`active_${c.key}`) === "on";
       if (name_ar.length < 2) return fail("يوجد نوع بضاعة بدون اسم");
-      if (name_ar !== c.name_ar || hint_ar !== c.hint_ar || active !== c.active) {
-        await db().from("shipping_categories").update({ name_ar, hint_ar, active }).eq("key", c.key);
-        await audit(me.id, "category.updated", "shipping_categories", c.key, { name_ar, hint_ar, active });
+      const hv = String(fd.get(`handling_${c.key}`) ?? c.handling ?? "standard");
+      const handling = ["standard", "special", "fcl_only"].includes(hv) ? hv : "standard";
+      if (name_ar !== c.name_ar || hint_ar !== c.hint_ar || active !== c.active || handling !== (c.handling ?? "standard")) {
+        await db().from("shipping_categories").update({ name_ar, hint_ar, active, handling }).eq("key", c.key);
+        await audit(me.id, "category.updated", "shipping_categories", c.key, { name_ar, hint_ar, active, handling });
         changes++;
       }
 
@@ -218,6 +220,8 @@ export async function updateSettings(_: ActionResult, fd: FormData): Promise<Act
     const text = (k: string) => String(fd.get(k) ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     const transit_air_ar = text("transit_air_ar"), transit_sea_ar = text("transit_sea_ar"), customs_notice_ar = text("customs_notice_ar");
     if (!transit_air_ar || !transit_sea_ar) return fail("يرجى كتابة مدة الوصول للجوي والبحري");
+    const iban = text("bank_iban").replace(/\s+/g, "").toUpperCase();
+    if (iban && !/^SA\d{22}$/.test(iban)) return fail("الآيبان السعودي يبدأ بـ SA ويتكون من 24 خانة");
 
     const row = {
       ...p.data,
@@ -225,6 +229,10 @@ export async function updateSettings(_: ActionResult, fd: FormData): Promise<Act
       mixed_pricing: fd.get("mixed_pricing") === "per_item" ? "per_item" : "highest",
       remote_fee_per_carton: fee?.success && fee.data > 0 ? fee.data : null,
       transit_air_ar, transit_sea_ar, customs_notice_ar,
+      bank_name: text("bank_name") || null,
+      bank_account_name: text("bank_account_name") || null,
+      bank_iban: text("bank_iban").replace(/\s+/g, "").toUpperCase() || null,
+      bank_note: text("bank_note") || null,
       updated_at: now(),
     };
     const r = await db().from("shipping_settings").update(row).eq("id", 1);

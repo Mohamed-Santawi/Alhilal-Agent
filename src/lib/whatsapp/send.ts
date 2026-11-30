@@ -105,6 +105,10 @@ export const wa = {
     }),
 
   /** Template message — required to message a customer outside the 24h window. */
+  /** Image by public/signed URL, with an optional caption. */
+  image: (to: string, link: string, caption?: string) =>
+    callApi({ to, type: "image", image: { link, ...(caption ? { caption } : {}) } }),
+
   template: (to: string, name: string, lang = "ar", bodyParams: string[] = []) =>
     callApi({
       to,

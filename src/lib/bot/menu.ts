@@ -5,7 +5,8 @@ import { wa } from "../whatsapp/send";
 export const GROUPS = {
   sourcing:            { title: "التوريد والفحص",        desc: "تسعيرة، مصانع، توريد متكامل، فحص، دراسة خط إنتاج" },
   shipping_compliance: { title: "الشحن والامتثال",       desc: "شحن جزئي وحاويات، سابر، هيئة الغذاء والدواء، تخليص" },
-  legal:               { title: "الخدمات القانونية",     desc: "استشارة، عقود، لائحة استئناف، مذكرة دفاع، ناجز" },
+  legal:               { title: "الخدمات القانونية",     desc: "استشارات جمركية: اللجان الجمركية ومخالفات الغذاء والدواء والاستيراد",
+    intro: "⚖️ *الخدمات القانونية*\nتقديم الاستشارات الجمركية في قضايا اللجان الجمركية والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير." },
 } as const;
 export type GroupKey = keyof typeof GROUPS;
 
@@ -60,7 +61,8 @@ export async function sendGroupMenu(to: string, group: GroupKey) {
     .eq("menu_group", group).eq("active", true)
     .order("sort_order");
   if (r.error) throw r.error;
-  return wa.list(to, `خدمات ${GROUPS[group].title}:`, "عرض الخدمات", [
+  const g = GROUPS[group] as { title: string; intro?: string };
+  return wa.list(to, g.intro ? `${g.intro}\n\nاختر الخدمة 👇` : `خدمات ${g.title}:`, "عرض الخدمات", [
     { title: GROUPS[group].title, rows: r.data.map((s) => ({ id: MENU_IDS.service(s.key), title: s.name_ar, description: priceLabel(s) })) },
   ]);
 }

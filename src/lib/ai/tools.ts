@@ -1,12 +1,16 @@
 import { db } from "../supabase";
+import { wa } from "../whatsapp/send";
 import { getShippingSettings, listCategoryOptions, listContainerOptions, listMainCities } from "../shipping/repo";
 import { createAndSendQuote } from "../shipping/quote-service";
 import { FCL_SERVICES, PORTS } from "../shipping/pricing";
 import { sendMainMenu } from "../bot/menu";
 import { requestService, sendQuoteLink } from "../bot/quotes";
 import { customerOrdersData } from "../orders/orders";
+import { getBank, paymentInstructions, payButtons } from "../orders/bank";
 import { startRegistration } from "../bot/registration-chat";
 import { handoffToHuman } from "../bot/handoff";
+import { classifyDepartment } from "./classify";
+import { listDepartments } from "../bot/tasks";
 import { logOutbound, setState, type Conversation, type Customer } from "../bot/repo";
 import type { ToolDef } from "./openrouter";
 
@@ -37,6 +41,7 @@ export const TOOL_DEFS: ToolDef[] = [
           items: obj({
             category_key: { type: "string", description: "key نوع البضاعة من get_shipping_options" },
             product: { type: "string", description: "اسم المنتج كما ذكره العميل" },
+            specs: { type: "string", description: "للمنتجات الخاصة فقط: مواصفات المنتج كما ذكرها العميل (النوع، حجم العبوة، المكونات، الماركة…)" },
             cartons: {
               type: "array",
               description: "سطر لكل مقاس كرتونة",
@@ -84,9 +89,20 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     type: "function",
     function: {
+      name: "send_payment_details",
+      description: "يرسل للعميل بيانات التحويل البنكي لطلب بانتظار الدفع، مع زر «رفع إيصال التحويل». استخدمه عندما يسأل العميل كيف يدفع، أو يريد إرسال إيصال التحويل.",
+      parameters: obj({ order_code: { type: "string", description: "رقم الطلب HA-ORD-… (اختياري إذا كان لدى العميل طلب واحد بانتظار الدفع)" } }),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "handoff_to_human",
-      description: "يحوّل المحادثة لموظف خدمة العملاء ويوقف الرد الآلي مؤقتاً.",
-      parameters: obj({ reason: { type: "string", description: "سبب التحويل باختصار، يظهر للموظف" } }, ["reason"]),
+      description: "يحوّل المحادثة لموظف في القسم المناسب ويوقف الرد الآلي مؤقتاً.",
+      parameters: obj({
+        reason: { type: "string", description: "سبب التحويل باختصار، يظهر للموظف" },
+        department: { type: "string", description: "مفتاح القسم المختص من «الأقسام» المذكورة في سياق المحادثة، حسب موضوع طلب العميل." },
+      }, ["reason"]),
     },
   },
 ];
@@ -111,6 +127,9 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
       return {
         categories: cats.map((c) => ({
           key: c.key, name: c.name_ar, includes: c.hint_ar, kinds: c.kinds.filter((k) => k !== "fcl"),
+          handling: c.handling === "special" ? "منتجات خاصة: لا يوجد سعر فوري؛ estimate_shipping يسجّل طلب تسعير ويتواصل الفريق (قد تُطلب مستندات هيئة الغذاء والدواء)"
+            : c.handling === "fcl_only" ? "حاوية مستقلة فقط (لا جوي ولا LCL): أرسل send_calculator_link لطلب حاوية"
+            : undefined,
           air_price_per_kg: n(rates.data?.find((r) => r.category_key === c.key && r.mode === "air")?.unit_price) || null,
           lcl_price_per_cbm: n(rates.data?.find((r) => r.category_key === c.key && r.mode === "sea")?.unit_price) || null,
         })),
@@ -143,10 +162,16 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
         customerId: customer.id,
         kind,
         city: String(args.city ?? ""),
-        items: items.map((i) => ({ category: String(i.category_key ?? ""), product: String(i.product ?? ""), cartons: (i.cartons as never) ?? [] })),
+        items: items.map((i) => ({ category: String(i.category_key ?? ""), product: String(i.product ?? ""), cartons: (i.cartons as never) ?? [], ...(i.specs ? { specs: String(i.specs) } : {}) })),
       });
       if (!r.ok) return { error: r.error };
       ctx.sent = true;
+      if (r.type !== "quote") {
+        return {
+          sent_to_customer: true, pricing_request: r.code,
+          note: "منتجات خاصة بلا سعر فوري: وصل العميل تأكيد طلب التسعير، وسيتواصل الفريق خلال 24 ساعة. علّق بسطر واحد فقط.",
+        };
+      }
       return {
         sent_to_customer: true,
         quote_code: r.quote.code,
@@ -160,9 +185,11 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
     }
 
     case "list_services": {
-      const r = await db().from("services").select("name_ar, pricing, base_price, percentage, menu_group").eq("active", true).order("menu_group").order("sort_order");
+      const r = await db().from("services").select("name_ar, description_ar, pricing, base_price, percentage, menu_group").eq("active", true).order("menu_group").order("sort_order");
       return (r.data ?? []).map((s) => ({
         name: s.name_ar,
+        ...(s.description_ar ? { about: s.description_ar } : {}),
+        ...(s.menu_group === "legal" ? { section: "الخدمات القانونية: تقديم الاستشارات الجمركية في قضايا اللجان الجمركية والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير." } : {}),
         price: s.pricing === "fixed" ? `${n(s.base_price)} ريال + الضريبة` : s.pricing === "percentage" ? `${n(s.percentage)}% من قيمة التوريد` : "حسب الطلب (يسعّرها الفريق)",
       }));
     }
@@ -209,8 +236,31 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
       };
     }
 
+    case "send_payment_details": {
+      const code = String(args.order_code ?? "").trim().toUpperCase();
+      let q = db().from("orders").select("id, code, total_amount").eq("customer_id", customer.id).eq("status", "awaiting_payment").order("created_at", { ascending: false });
+      if (code) q = q.eq("code", code);
+      const r = await q.limit(2);
+      if (!r.data?.length) return { error: code ? "لا يوجد طلب بهذا الرقم بانتظار الدفع" : "لا توجد طلبات بانتظار الدفع" };
+      if (!code && r.data.length > 1) return { error: "لدى العميل أكثر من طلب بانتظار الدفع؛ اسأله عن رقم الطلب", orders: r.data.map((o) => o.code) };
+      const o = r.data[0];
+      const bank = await getBank();
+      const text = paymentInstructions(o, bank);
+      const sent = await wa.buttons(customer.wa_id, `🧾 الطلب ${o.code}\n\n${text}`, payButtons(o.id));
+      await logOutbound(conv.id, sent.messages?.[0]?.id, "interactive", text);
+      ctx.sent = true;
+      ctx.stop = true;
+      return { sent: true };
+    }
+
     case "handoff_to_human":
-      await handoffToHuman(customer, conv, String(args.reason ?? "طلب العميل"));
+    {
+      const reason = String(args.reason ?? "طلب العميل");
+      const depts = await listDepartments();
+      // The model picks the department from the list in its context; if it didn't, classify the reason
+      const dept = depts.some((d) => d.key === args.department) ? String(args.department) : await classifyDepartment(reason);
+      await handoffToHuman(customer, conv, reason, dept);
+    }
       ctx.sent = true;
       ctx.stop = true;
       return { done: true };

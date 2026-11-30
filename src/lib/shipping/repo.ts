@@ -10,7 +10,8 @@ export type ShippingSettings = Settings & {
   transit_sea_ar: string;
   customs_notice_ar: string;
 };
-export type CategoryOption = { key: string; name_ar: string; hint_ar: string | null; kinds: Kind[] };
+export type Handling = "standard" | "special" | "fcl_only";
+export type CategoryOption = { key: string; name_ar: string; hint_ar: string | null; kinds: Kind[]; handling: Handling };
 export type ContainerOption = { key: string; name_ar: string; hint_ar: string | null };
 
 const nowIso = () => new Date().toISOString();
@@ -42,21 +43,27 @@ const currentRates = () =>
     .or(`effective_to.is.null,effective_to.gt.${nowIso()}`)
     .order("effective_from", { ascending: false });
 
-/** Active categories + which kinds they can ship by (a category with no air price can't go by air). FCL takes any category. */
+/**
+ * Active categories + which kinds they can ship by:
+ *   standard → air / LCL only if a current price exists (no air price = no air), FCL always
+ *   special  → air, LCL and FCL, but never an instant price (pricing request)
+ *   fcl_only → full container only (e.g. flammable goods)
+ */
 export async function listCategoryOptions(): Promise<CategoryOption[]> {
   const [cats, rates] = await Promise.all([
-    db().from("shipping_categories").select("key, name_ar, hint_ar").eq("active", true).order("sort_order"),
+    db().from("shipping_categories").select("key, name_ar, hint_ar, handling").eq("active", true).order("sort_order"),
     currentRates(),
   ]);
   if (cats.error) throw cats.error;
   if (rates.error) throw rates.error;
   return cats.data.map((c) => {
+    const handling = (c.handling ?? "standard") as Handling;
     const has = (m: Mode) => rates.data.some((r) => r.category_key === c.key && r.mode === m);
-    const kinds: Kind[] = [];
-    if (has("air")) kinds.push("air");
-    if (has("sea")) kinds.push("lcl");
-    kinds.push("fcl");
-    return { ...c, kinds };
+    const kinds: Kind[] =
+      handling === "fcl_only" ? ["fcl"]
+      : handling === "special" ? ["air", "lcl", "fcl"]
+      : [...(has("air") ? (["air"] as Kind[]) : []), ...(has("sea") ? (["lcl"] as Kind[]) : []), "fcl"];
+    return { key: c.key, name_ar: c.name_ar, hint_ar: c.hint_ar, handling, kinds };
   });
 }
 
@@ -93,13 +100,13 @@ export async function getActiveSurcharges(mode: Mode): Promise<Surcharge[]> {
   return r.data.filter((s) => s.mode === null || s.mode === mode).map((s) => ({ id: s.id, name_ar: s.name_ar, kind: s.kind, amount: num(s.amount) }));
 }
 
-export async function getCategoryNames(keys: string[]): Promise<Map<string, string>> {
-  const r = await db().from("shipping_categories").select("key, name_ar").in("key", keys);
+export async function getCategoryInfo(keys: string[]): Promise<Map<string, { name_ar: string; handling: Handling }>> {
+  const r = await db().from("shipping_categories").select("key, name_ar, handling").in("key", keys);
   if (r.error) throw r.error;
-  return new Map(r.data.map((c) => [c.key, c.name_ar]));
+  return new Map(r.data.map((c) => [c.key, { name_ar: c.name_ar, handling: (c.handling ?? "standard") as Handling }]));
 }
 
-export type StoredItem = { category_key: string; category_ar: string; product: string; cartons: Carton[]; photos: string[] };
+export type StoredItem = { category_key: string; category_ar: string; product: string; cartons: Carton[]; photos: string[]; handling?: Handling; specs?: string; sfda?: "yes" | "no" | "unknown" };
 
 export async function saveQuote(q: {
   customer_id: string; kind: Kind; items: StoredItem[];

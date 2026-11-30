@@ -6,8 +6,10 @@ import { db } from "@/lib/supabase";
 import { wa, WaApiError } from "@/lib/whatsapp/send";
 import { assertStaff, ALL_ROLES, type StaffRole } from "@/lib/auth/staff";
 import { HUMAN_MODE_HOURS } from "@/lib/bot/handoff";
+import { notifyStaff, pickAssignee, TASK_TYPE_AR } from "@/lib/bot/tasks";
 import type { ActionResult } from "./actions";
 import { cancelOrder, createOrderFromQuote, createServiceOrder, sendFclOffer, setStage } from "@/lib/orders/orders";
+import { confirmPayment, recordManualPayment, rejectPayment } from "@/lib/orders/payments";
 
 const now = () => new Date().toISOString();
 const done = (msg: string, ...paths: string[]): ActionResult => {
@@ -134,6 +136,7 @@ export async function addStaff(_: ActionResult, fd: FormData): Promise<ActionRes
       wa_id: wa_id || null, notify: fd.get("notify") === "on" && !!wa_id,
     }).select("id").single();
     if (r.error) { await db().auth.admin.deleteUser(u.data.user.id); throw r.error; }
+    await setStaffDepartments(r.data.id, fd);
     await audit(me.id, "staff.added", "staff", r.data.id, { email, role });
     return done(`تمت إضافة ${full_name} ✓`, "/admin/staff");
   });
@@ -167,6 +170,7 @@ export async function updateStaff(_: ActionResult, fd: FormData): Promise<Action
       if (id === me.id && role !== "admin") return fail("لا يمكنك إزالة صلاحية المدير عن نفسك");
       const wa_id = String(fd.get("wa_id") ?? "").replace(/\D/g, "").replace(/^0(5\d{8})$/, "966$1").replace(/^00/, "") || null;
       await db().from("staff").update({ role, wa_id, notify: fd.get("notify") === "on" && !!wa_id }).eq("id", id);
+      await setStaffDepartments(id, fd);
       await audit(me.id, "staff.updated", "staff", id, { role, wa_id });
       return done("تم الحفظ ✓", "/admin/staff");
     }
@@ -252,5 +256,120 @@ export async function saveStage(_: ActionResult, fd: FormData): Promise<ActionRe
     if (r.error) throw r.error;
     await audit(me.id, "stage.updated", "order_stages", key, row);
     return done("تم الحفظ ✓", "/admin/orders/stages");
+  });
+}
+
+// ---------------------------------------------------------------- payments
+const FINANCE_OK = ALL_ROLES; // any staff can review; tighten to ["admin","finance"] if the client wants
+
+export async function paymentConfirm(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(FINANCE_OK);
+    const r = await confirmPayment(String(fd.get("id") ?? ""), me.id, String(fd.get("note") ?? "").trim().slice(0, 300) || undefined);
+    if (!r.ok) return fail(r.error);
+    const msg = r.moved ? `تم تأكيد الدفع ✓ وانتقل الطلب إلى «${r.stage}»` : "تم تأكيد الدفع ✓";
+    return done(notifyMsg(msg, r.notified, "reason" in r ? r.reason : undefined));
+  });
+}
+
+export async function paymentReject(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(FINANCE_OK);
+    const r = await rejectPayment(String(fd.get("id") ?? ""), me.id, String(fd.get("reason") ?? "").trim().slice(0, 300));
+    if (!r.ok) return fail(r.error);
+    return done(notifyMsg("تم رفض الإيصال وإبلاغ العميل", r.notified, r.reason));
+  });
+}
+
+export async function paymentManual(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(FINANCE_OK);
+    const orderId = String(fd.get("order_id") ?? "");
+    const value = amount(fd.get("amount"));
+    if (!(value > 0)) return fail("يرجى كتابة المبلغ المستلم");
+    const r = await recordManualPayment(orderId, me.id, value, String(fd.get("note") ?? "").trim().slice(0, 300) || undefined);
+    const msg = r.moved ? `تم تسجيل الدفع ✓ وانتقل الطلب إلى «${r.stage}»` : "تم تسجيل الدفع ✓";
+    return done(notifyMsg(msg, r.notified, "reason" in r ? r.reason : undefined));
+  });
+}
+
+// ---------------------------------------------------------------- departments & routing
+async function setStaffDepartments(staffId: string, fd: FormData) {
+  const keys = [...fd.keys()].filter((k) => k.startsWith("dept_")).map((k) => k.slice(5));
+  await db().from("staff_departments").delete().eq("staff_id", staffId);
+  if (keys.length) await db().from("staff_departments").insert(keys.map((department_key) => ({ staff_id: staffId, department_key })));
+}
+
+export async function saveRouting(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(["admin"]);
+    const rows = [...fd.entries()].filter(([k]) => k.startsWith("route_")).map(([k, v]) => ({ task_type: k.slice(6), department_key: String(v) || null }));
+    const r = await db().from("task_routing").upsert(rows, { onConflict: "task_type" });
+    if (r.error) throw r.error;
+    await audit(me.id, "routing.updated", "task_routing", "-", rows);
+    return done("تم حفظ التوزيع ✓", "/admin/staff");
+  });
+}
+
+export async function saveDepartment(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(["admin"]);
+    const key = String(fd.get("key") ?? "");
+    const name_ar = String(fd.get("name_ar") ?? "").trim().slice(0, 40);
+    if (name_ar.length < 2) return fail("يرجى كتابة اسم القسم");
+    const description_ar = String(fd.get("description_ar") ?? "").trim().slice(0, 300) || null;
+    const row = { name_ar, description_ar, active: fd.get("active") === "on", show_to_customer: fd.get("show_to_customer") === "on" };
+    if (key) {
+      await db().from("departments").update(row).eq("key", key);
+    } else {
+      const max = await db().from("departments").select("sort_order").order("sort_order", { ascending: false }).limit(1).maybeSingle();
+      await db().from("departments").insert({ key: `dep_${Date.now().toString(36)}`, ...row, active: true, show_to_customer: true, sort_order: (max.data?.sort_order ?? 0) + 1 });
+    }
+    await audit(me.id, key ? "department.updated" : "department.created", "departments", key || "-", row);
+    return done("تم الحفظ ✓", "/admin/staff");
+  });
+}
+
+/** Delete a department: its staff links go with it; its open tasks and routes fall back to "no department". */
+export async function deleteDepartment(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(["admin"]);
+    const key = String(fd.get("key") ?? "");
+    const left = await db().from("departments").select("key", { count: "exact", head: true }).eq("active", true).neq("key", key);
+    if (!left.count) return fail("لا يمكن حذف آخر قسم مفعّل");
+    const r = await db().from("departments").delete().eq("key", key).select("name_ar").maybeSingle();
+    if (r.error) throw r.error;
+    await audit(me.id, "department.deleted", "departments", key, { name_ar: r.data?.name_ar });
+    return done(`تم حذف «${r.data?.name_ar ?? ""}» ✓ — راجع توزيع الطلبات`, "/admin/staff");
+  });
+}
+
+/** Move a task to another department and/or staff member (alerts the new owner). */
+export async function reassignTask(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const me = await assertStaff(ALL_ROLES);
+    const id = String(fd.get("id") ?? "");
+    const target = String(fd.get("target") ?? ""); // "dep:<key>" or "staff:<id>"
+    const t = await db().from("tasks").select("title, type").eq("id", id).single();
+    if (t.error) throw t.error;
+    let patch: Record<string, unknown>, dept: string | null = null, label = "", onlyId: string | undefined;
+    if (target.startsWith("dep:")) {
+      dept = target.slice(4);
+      const who = await pickAssignee(dept);
+      patch = { department_key: dept, assigned_to: who?.id ?? null, status: "open" };
+      onlyId = who?.id;
+      label = (await db().from("departments").select("name_ar").eq("key", dept).single()).data?.name_ar ?? "";
+      if (who) label += ` (${who.full_name})`;
+    } else if (target.startsWith("staff:")) {
+      const sid = target.slice(6);
+      const st = await db().from("staff").select("full_name").eq("id", sid).single();
+      patch = { assigned_to: sid, status: "open" };
+      onlyId = sid;
+      label = st.data?.full_name ?? "";
+    } else return fail("اختر القسم أو الموظف");
+    await db().from("tasks").update(patch).eq("id", id);
+    await audit(me.id, "task.reassigned", "tasks", id, { target });
+    await notifyStaff(`🔁 حُوّلت إليك مهمة (${TASK_TYPE_AR[t.data.type] ?? t.data.type}) من ${me.full_name}\n${t.data.title}`, undefined, dept, onlyId);
+    return done(`تم التحويل إلى ${label} ✓`);
   });
 }

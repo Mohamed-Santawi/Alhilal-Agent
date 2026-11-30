@@ -70,12 +70,13 @@ export async function acceptQuote(customer: Customer, conv: Conversation, quoteI
     const o = await db().from("orders").select("code").eq("quote_id", q.id).maybeSingle();
     return say(customer, conv, `طلبك ${o.data?.code ?? `بالتسعيرة ${q.code}`} مستلم مسبقاً ✅ يمكنك متابعته من «طلباتي».`);
   }
-  if (q.kind === "fcl" && q.total === null) {
-    return say(customer, conv, `طلب الحاوية ${q.code} قيد التسعير، وسيرسل لك فريقنا عرض السعر قريباً.`);
+  const isRequest = q.kind === "fcl" || !!(q.breakdown as { special?: boolean } | null)?.special;
+  if (q.total === null) {
+    return say(customer, conv, `طلبك ${q.code} قيد التسعير، وسيرسل لك فريقنا عرض السعر قريباً.`);
   }
   if (new Date(q.valid_until) < new Date()) {
     await db().from("shipping_quotes").update({ status: "expired" }).eq("id", q.id);
-    if (q.kind === "fcl") return say(customer, conv, `⏳ انتهت صلاحية عرض الحاوية ${q.code}. سيتواصل معك فريقنا بعرض محدّث.`);
+    if (isRequest) return say(customer, conv, `⏳ انتهت صلاحية العرض ${q.code}. يمكنك التحدث مع موظف للحصول على عرض محدّث.`);
     await say(customer, conv, `⏳ انتهت صلاحية التسعيرة ${q.code} نظراً لتغيّر الأسعار. سنرسل لك الحاسبة مرة أخرى لحساب السعر بالأسعار الحالية.`, null);
     return sendQuoteLink(customer, conv);
   }
@@ -154,14 +155,17 @@ export async function sendQuoteDetail(customer: Customer, conv: Conversation, qu
   return say(customer, conv, d.text, d.buttons);
 }
 
-/** Tapped an order → details + stage path, with buttons to go on. */
+/** Tapped an order → details + stage path (+ bank details if unpaid), with buttons to go on. */
 export async function sendOrderDetail(customer: Customer, conv: Conversation, orderId: string) {
   const text = await orderDetailText(orderId, customer.id);
   if (!text) return say(customer, conv, "لم نجد هذا الطلب على حسابك.");
-  const r = await wa.buttons(customer.wa_id, text, [
-    { id: "act:my_orders", title: "طلباتي" },
-    { id: "act:human", title: "التحدث مع موظف" },
-    { id: "act:menu", title: "القائمة الرئيسية" },
-  ]);
-  return logOutbound(conv.id, r.messages?.[0]?.id, "interactive", text);
+  const o = await db().from("orders").select("status").eq("id", orderId).single();
+  const buttons = o.data?.status === "awaiting_payment"
+    ? [{ id: `pay:${orderId}`, title: "رفع إيصال التحويل" }, { id: "act:my_orders", title: "طلباتي" }, { id: "act:human", title: "التحدث مع موظف" }]
+    : [{ id: "act:my_orders", title: "طلباتي" }, { id: "act:human", title: "التحدث مع موظف" }, { id: "act:menu", title: "القائمة الرئيسية" }];
+  if (text.length > 1000) { // interactive body limit: send the text, then the buttons
+    await say(customer, conv, text, null);
+    return say(customer, conv, "اختر الخطوة التالية 👇", buttons);
+  }
+  return say(customer, conv, text, buttons);
 }

@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { requireStaff } from "@/lib/auth/staff";
 import { db } from "@/lib/supabase";
 import { listStages, STATUS_AR, type Track } from "@/lib/orders/orders";
-import { orderCancel, orderSetStage } from "../../../panel-actions";
+import { orderCancel, orderSetStage, paymentManual } from "../../../panel-actions";
+import { receiptUrls } from "@/lib/orders/payments";
+import { PaymentCard, type PaymentRow } from "../../payments/PaymentCard";
 import { ActionForm, SaveButton } from "../../../ui";
 import { Badge, Card, sar, stamp } from "../../bits";
 
@@ -15,12 +17,15 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const r = await db().from("orders").select("*, customers(code, full_name, wa_id, conversations(id)), services(name_ar)").eq("id", id).maybeSingle();
   if (!r.data) notFound();
   const o = r.data;
-  const [stages, events, staff, quote] = await Promise.all([
+  const [stages, events, staff, quote, pays] = await Promise.all([
     listStages(o.track as Track, true),
     db().from("order_events").select("*").eq("order_id", id).order("created_at", { ascending: false }),
     db().from("staff").select("id, full_name"),
     o.quote_id ? db().from("shipping_quotes").select("id, code").eq("id", o.quote_id).maybeSingle() : Promise.resolve({ data: null }),
+    db().from("payments").select("*").eq("order_id", id).order("created_at", { ascending: false }),
   ]);
+  const payments = (pays.data ?? []) as PaymentRow[];
+  const payUrls = await receiptUrls(payments.map((x) => x.receipt_path).filter((x): x is string => !!x));
   const cu = o.customers as { code: string; full_name: string | null; wa_id: string; conversations: { id: string } | { id: string }[] | null };
   const convId = Array.isArray(cu.conversations) ? cu.conversations[0]?.id : cu.conversations?.id;
   const current = stages.findIndex((s) => s.key === o.stage);
@@ -93,12 +98,28 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
             </Card>
           )}
 
+          <Card title="المدفوعات">
+            {!payments.length && <p className="text-sm text-slate-500">لم يُرسل العميل إيصال تحويل بعد.</p>}
+            <div className="space-y-3">{payments.map((x) => <PaymentCard key={x.id} p={x} url={x.receipt_path ? payUrls.get(x.receipt_path) : undefined} showOrder={false} />)}</div>
+            {!closed && o.status === "awaiting_payment" && (
+              <details className="mt-3 rounded-lg bg-slate-50 p-3">
+                <summary className="cursor-pointer text-sm font-bold text-[#B8923B]">+ تسجيل دفعة يدوياً (وصل التحويل بدون إيصال على واتساب)</summary>
+                <ActionForm action={paymentManual} confirm="تسجيل الدفع ونقل الطلب للمرحلة التالية؟" className="mt-2 flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="order_id" value={id} />
+                  <label className="w-40"><span className="mb-1 block text-xs text-slate-500">المبلغ المستلم</span><input name="amount" inputMode="decimal" dir="ltr" defaultValue={o.total_amount ?? ""} className={input} /></label>
+                  <label className="min-w-48 flex-1"><span className="mb-1 block text-xs text-slate-500">ملاحظة</span><input name="note" placeholder="مثال: تحويل من حساب الشركة" className={input} /></label>
+                  <SaveButton label="تسجيل الدفع" />
+                </ActionForm>
+              </details>
+            )}
+          </Card>
+
           <Card title="سجل الطلب">
             <ul className="space-y-2 text-sm">
               {events.data?.map((e) => (
                 <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
                   <span>
-                    {e.to_status === "cancelled" ? "إلغاء الطلب" : e.from_stage ? `${name(e.from_stage)} ← ${name(e.to_stage)}` : `إنشاء الطلب (${name(e.to_stage)})`}
+                    {e.to_status === "cancelled" ? "إلغاء الطلب" : e.from_stage ? `${name(e.from_stage)} ← ${name(e.to_stage)}` : e.to_stage ? `إنشاء الطلب (${name(e.to_stage)})` : "ملاحظة"}
                     {e.note && <span className="block text-xs text-slate-500">{e.note}</span>}
                   </span>
                   <span className="flex items-center gap-2 text-xs text-slate-500">

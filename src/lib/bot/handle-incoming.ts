@@ -5,8 +5,10 @@ import { GROUPS, MENU_IDS, sendGroupMenu, sendMainMenu, type GroupKey } from "./
 import { registrationSummary, saveRegistration } from "./registration";
 import { handleChatRegistration, startRegistration } from "./registration-chat";
 import { onRegistered, proceedWithQuote, QUOTE_IDS, requestService, sendMyOrders, sendOrderDetail, sendQuoteDetail, sendQuoteLink } from "./quotes";
-import { handoffToHuman, isHumanMode } from "./handoff";
+import { handoffToHuman, isHumanMode, requestHuman, routePendingHandoff } from "./handoff";
+import { listDepartments } from "./tasks";
 import { agentEnabled, runAgent } from "../ai/agent";
+import { confirmCandidate, handleReceiptMedia, startReceipt } from "../orders/payments";
 
 /**
  * Quote first, register later:
@@ -69,15 +71,30 @@ export async function handleIncoming(msg: Inbound) {
   if (id === MENU_IDS.myOrders) return sendMyOrders(customer, conv);
   if (id.startsWith("order:")) return sendOrderDetail(customer, conv, id.slice("order:".length));
   if (id.startsWith("q:")) return sendQuoteDetail(customer, conv, id.slice(2));
+  if (id.startsWith("pay:")) return startReceipt(customer, conv, id.slice(4));
+  if (id.startsWith("payrc:")) return confirmCandidate(customer, conv, id.slice(6));
+
+  // Image / PDF: maybe a bank transfer receipt
+  if (msg.media && (msg.media.kind === "image" || msg.media.kind === "document")) {
+    if (await handleReceiptMedia(customer, conv, msg.media)) return;
+  }
   if (id === MENU_IDS.menu) {
+    if (conv.state.handoff_pending) { const { handoff_pending: _p, ...rest } = conv.state; conv.state = rest; await setState(conv.id, rest); }
     await sendMainMenu(msg.waId, "كيف يمكننا مساعدتك؟ اختر من القائمة 👇");
     return logOutbound(conv.id, undefined, "interactive", "[القائمة الرئيسية]");
   }
-  if (id === MENU_IDS.human) return handoffToHuman(customer, conv, "طلب التحدث مع موظف من القائمة");
+  if (id === MENU_IDS.human) return requestHuman(customer, conv);
+  if (id.startsWith("dept:")) {
+    const d = (await listDepartments(true)).find((x) => x.key === id.slice(5));
+    return handoffToHuman(customer, conv, `طلب التحدث مع ${d?.name_ar ?? "موظف"}`, d?.key);
+  }
 
   // --- 5. Free text → AI agent ---
   const text = (msg.text ?? "").trim();
   const justGreeting = /^(ال)?سلام|^مرحب|^هلا|^اهلا|^أهلا|^hi\b|^hello\b|^hey\b/i.test(text) && text.length < 30;
+
+  // Customer pressed "talk to staff" and is now describing the topic → AI routes it to the department
+  if (text && (await routePendingHandoff(customer, conv, text))) return;
 
   // One-word shortcuts work without the AI
   const word = text.replace(/[\s.!؟?\u0640\u064B-\u0652]+/g, "").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[أإآ]/g, "ا");

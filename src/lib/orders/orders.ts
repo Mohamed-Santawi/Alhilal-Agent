@@ -2,6 +2,7 @@ import { db } from "../supabase";
 import { wa, WaApiError } from "../whatsapp/send";
 import { audit, logOutbound } from "../bot/repo";
 import { getShippingSettings } from "../shipping/repo";
+import { getBank, paymentInstructions, payButtons } from "./bank";
 
 export type Track = "shipping" | "service";
 export type Stage = { key: string; track: Track; name_ar: string; message_ar: string | null; notify: boolean; sort_order: number; active: boolean };
@@ -64,7 +65,7 @@ export async function messageCustomer(customerId: string, text: string, buttons?
   }
 }
 
-function createdMessage(o: Order, stage?: Stage) {
+function createdMessage(o: Order, stage?: Stage, payment?: string) {
   return [
     `🧾 *تم إنشاء طلبك* — ${o.code}`,
     ``,
@@ -73,9 +74,19 @@ function createdMessage(o: Order, stage?: Stage) {
     stage ? `الحالة: ${stage.name_ar}` : null,
     ``,
     stage?.message_ar ?? "سيتواصل معك فريقنا بالتفاصيل.",
-    ``,
-    `يمكنك متابعة طلبك في أي وقت من زر «طلباتي» 👇`,
+    ...(payment ? [``, payment] : [``, `يمكنك متابعة طلبك في أي وقت من زر «طلباتي» 👇`]),
   ].filter((x) => x !== null).join("\n");
+}
+
+/** "Order created" message: new orders wait for payment, so the bank details and the receipt button come with it. */
+async function sendCreated(order: Order, first?: Stage) {
+  const bank = await getBank();
+  const payable = !!bank.bank_iban && order.total_amount !== null;
+  return messageCustomer(
+    order.customer_id,
+    createdMessage(order, first, payable ? paymentInstructions(order, bank) : undefined),
+    payable ? payButtons(order.id) : orderButtons(order.id),
+  );
 }
 
 /** Customer accepted a priced quote (air/LCL) or a container offer (FCL) → order. Idempotent per quote. */
@@ -112,7 +123,7 @@ export async function createOrderFromQuote(quoteId: string, actor: string): Prom
   const order = ins.data as Order;
   await db().from("order_events").insert({ order_id: order.id, to_status: "awaiting_payment", to_stage: first?.key, actor, note: `من التسعيرة ${q.data.code}` });
   await audit(actor, "order.created", "orders", order.id, { code: order.code, quote: q.data.code });
-  const sent = await messageCustomer(order.customer_id, createdMessage(order, first), orderButtons(order.id));
+  const sent = await sendCreated(order, first);
   return { order, created: true, notified: sent.ok };
 }
 
@@ -132,7 +143,7 @@ export async function createServiceOrder(p: { customerId: string; serviceKey: st
   const order = ins.data as Order;
   await db().from("order_events").insert({ order_id: order.id, to_status: "awaiting_payment", to_stage: first?.key, actor: p.staffId });
   await audit(p.staffId, "order.created", "orders", order.id, { code: order.code, service: p.serviceKey });
-  const sent = await messageCustomer(order.customer_id, createdMessage(order, first), orderButtons(order.id));
+  const sent = await sendCreated(order, first);
   return { order, notified: sent.ok, reason: sent.reason };
 }
 
@@ -160,7 +171,14 @@ export async function setStage(orderId: string, stageKey: string, actor: string,
       stage.message_ar ?? "",
       opts.note ? `\nملاحظة: ${opts.note}` : "",
     ].join("\n").replace(/\n{3,}/g, "\n\n").trim();
-    const sent = await messageCustomer(order.customer_id, text, orderButtons(order.id));
+    const firstStage = stage.key === stages[0]?.key;
+    const bank = firstStage ? await getBank() : null;
+    const payable = !!bank?.bank_iban && order.total_amount !== null;
+    const sent = await messageCustomer(
+      order.customer_id,
+      payable ? `${text}\n\n${paymentInstructions(order, bank!)}` : text,
+      payable ? payButtons(order.id) : orderButtons(order.id),
+    );
     notified = sent.ok; reason = sent.reason;
   }
   await db().from("order_events").insert({
@@ -187,11 +205,12 @@ export async function cancelOrder(orderId: string, actor: string, reason: string
   return { ok: true as const, notified, reason: why };
 }
 
-/** Staff prices a container request and sends the offer with an "accept" button. */
+/** Staff prices a request (full container or special goods) and sends the offer with an "accept" button. */
 export async function sendFclOffer(quoteId: string, base: number, note: string, staffId: string) {
   const q = await db().from("shipping_quotes").select("*").eq("id", quoteId).single();
   if (q.error) throw q.error;
-  if (q.data.kind !== "fcl") return { ok: false as const, error: "هذه ليست طلب حاوية" };
+  const special = !!(q.data.breakdown as { special?: boolean } | null)?.special;
+  if (q.data.kind !== "fcl" && !special) return { ok: false as const, error: "هذه تسعيرة بسعر فوري، وليست طلب تسعير" };
   if (q.data.status === "accepted") return { ok: false as const, error: "العميل قبل العرض مسبقاً" };
   const settings = await getShippingSettings();
   const vat_amount = r2((base * settings.vat_rate) / 100), total = r2(base + vat_amount);
@@ -205,7 +224,7 @@ export async function sendFclOffer(quoteId: string, base: number, note: string, 
 
   const b = q.data.breakdown as { containers?: { name_ar: string; count: number }[] } | null;
   const text = [
-    `💼 *عرض سعر الحاوية* — ${q.data.code}`,
+    `💼 *${q.data.kind === "fcl" ? "عرض سعر الحاوية" : "عرض سعر الشحن"}* — ${q.data.code}`,
     ``,
     b?.containers?.length ? `الحاوية: ${b.containers.map((c) => `${c.name_ar} × ${c.count}`).join("، ")}` : null,
     `السعر قبل الضريبة: ${sar(base)} ريال`,
@@ -258,6 +277,7 @@ export async function orderDetailText(orderId: string, customerId: string): Prom
     `*مراحل الطلب:*`,
     ...path,
     !cancelled && order.stage_at ? `\nآخر تحديث: ${new Date(order.stage_at).toLocaleDateString("en-GB", { timeZone: "Asia/Riyadh" })}` : null,
+    order.status === "awaiting_payment" ? `\n${paymentInstructions(order, await getBank())}` : null,
   ].filter((x) => x !== null).join("\n");
 }
 
@@ -271,13 +291,14 @@ export async function customerOpenQuotesList(customerId: string) {
     .eq("customer_id", customerId).in("status", ["estimate", "requested"]).order("created_at", { ascending: false }).limit(8);
   const now = Date.now();
   return (r.data ?? [])
-    .filter((q) => (q.kind === "fcl" && q.total === null) || new Date(q.valid_until).getTime() > now)
+    .filter((q) => q.total === null || new Date(q.valid_until).getTime() > now)
     .slice(0, 6)
     .map((q) => ({
       id: `q:${q.id}`,
       title: q.code,
-      description: q.kind === "fcl"
-        ? q.total === null ? "طلب حاوية — بانتظار عرض السعر" : `عرض حاوية: ${sar(q.total)} ريال — بانتظار موافقتك`
+      description:
+        q.total === null ? `${q.kind === "fcl" ? "طلب حاوية" : "طلب تسعير خاص"} — بانتظار عرض السعر`
+        : q.status === "requested" ? `عرض سعر: ${sar(q.total)} ريال — بانتظار موافقتك`
         : `تسعيرة ${q.kind === "air" ? "جوي" : "LCL"}: ${sar(q.total)} ريال — صالحة حتى ${ddmm(q.valid_until)}`,
     }));
 }
@@ -289,18 +310,19 @@ export async function quoteDetail(quoteId: string, customerId: string) {
   if (!q || q.customer_id !== customerId) return null;
   const items = (q.items as { product: string; category_ar: string }[] | null) ?? [];
   const b = (q.breakdown ?? {}) as { containers?: { name_ar: string; count: number }[]; cartons_count?: number };
-  const expired = q.kind !== "fcl" || q.total !== null ? new Date(q.valid_until) < new Date() : false;
+  const isRequest = q.kind === "fcl" || !!(q.breakdown as { special?: boolean } | null)?.special;
+  const expired = q.total !== null && new Date(q.valid_until) < new Date();
   const order = q.status === "accepted" ? (await db().from("orders").select("id, code").eq("quote_id", q.id).maybeSingle()).data : null;
 
   const state =
     order ? `✅ تم تحويلها إلى الطلب ${order.code}`
-    : q.kind === "fcl" && q.total === null ? "⏳ بانتظار عرض السعر من فريقنا (خلال 24 ساعة)"
+    : q.total === null ? "⏳ بانتظار عرض السعر من فريقنا (خلال 24 ساعة)"
     : expired || q.status === "expired" ? "⌛ انتهت الصلاحية"
-    : q.kind === "fcl" ? "💼 عرض السعر جاهز وبانتظار موافقتك"
+    : isRequest ? "💼 عرض السعر جاهز وبانتظار موافقتك"
     : "بانتظار ضغطك على «إكمال الطلب»";
 
   const text = [
-    `🧾 *${q.code}* — ${KIND_AR[q.kind] ?? "شحن"}`,
+    `🧾 *${q.code}* — ${KIND_AR[q.kind] ?? "شحن"}${isRequest && q.kind !== "fcl" ? " (منتجات خاصة)" : ""}`,
     ``,
     items.length ? `المنتجات: ${items.map((i) => i.product).join("، ")}` : null,
     b.cartons_count ? `الكراتين: ${b.cartons_count} | الحجم: ${Number(q.cbm ?? 0).toFixed(3)} CBM` : null,
@@ -319,9 +341,9 @@ export async function quoteDetail(quoteId: string, customerId: string) {
   const menu = { id: "act:menu", title: "القائمة الرئيسية" };
   const buttons =
     order ? [{ id: `order:${order.id}`, title: "تفاصيل الطلب" }, myOrders, menu]
-    : expired || q.status === "expired" ? [{ id: "act:quote", title: "حاسبة أسعار الشحن" }, myOrders, human]
-    : q.kind === "fcl" && q.total === null ? [myOrders, human, menu]
-    : q.kind === "fcl" ? [{ id: `quote:go:${q.id}`, title: "قبول العرض" }, human, myOrders]
+    : expired || q.status === "expired" ? [isRequest ? human : { id: "act:quote", title: "حاسبة أسعار الشحن" }, myOrders, isRequest ? menu : human]
+    : q.total === null ? [myOrders, human, menu]
+    : isRequest ? [{ id: `quote:go:${q.id}`, title: "قبول العرض" }, human, myOrders]
     : [{ id: `quote:go:${q.id}`, title: "إكمال الطلب" }, myOrders, human];
   return { text, buttons };
 }
