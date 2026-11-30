@@ -6,6 +6,7 @@ import { FCL_SERVICES, PORTS } from "../shipping/pricing";
 import { sendMainMenu } from "../bot/menu";
 import { requestService, sendQuoteLink } from "../bot/quotes";
 import { customerOrdersData } from "../orders/orders";
+import { saveLead } from "../bot/lead";
 import { getBank, paymentInstructions, payButtons } from "../orders/bank";
 import { startRegistration } from "../bot/registration-chat";
 import { handoffToHuman } from "../bot/handoff";
@@ -89,6 +90,14 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     type: "function",
     function: {
+      name: "save_customer_name",
+      description: "التسجيل السريع: يحفظ اسم العميل (رقم جواله محفوظ تلقائياً من الواتساب). مطلوب قبل حساب أي سعر إذا لم يكن اسم العميل معروفاً.",
+      parameters: obj({ name: { type: "string", description: "اسم العميل كما كتبه" } }, ["name"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "send_payment_details",
       description: "يرسل للعميل بيانات التحويل البنكي لطلب بانتظار الدفع، مع زر «رفع إيصال التحويل». استخدمه عندما يسأل العميل كيف يدفع، أو يريد إرسال إيصال التحويل.",
       parameters: obj({ order_code: { type: "string", description: "رقم الطلب HA-ORD-… (اختياري إذا كان لدى العميل طلب واحد بانتظار الدفع)" } }),
@@ -154,7 +163,15 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
       };
     }
 
+    case "save_customer_name": {
+      const r = await saveLead(customer.id, String(args.name ?? ""));
+      if (!r.ok) return { error: r.error };
+      customer.full_name = customer.full_name ?? r.name;
+      return { saved: true, name: r.name };
+    }
+
     case "estimate_shipping": {
+      if (!customer.full_name) return { error: "need_name", note: "اطلب من العميل اسمه أولاً (تسجيل سريع)، ثم استدعِ save_customer_name، ثم أعد الحساب." };
       const kind = String(args.kind ?? "");
       if (kind !== "air" && kind !== "lcl") return { error: "الحاويات الكاملة تُطلب من الحاسبة: أرسل send_calculator_link" };
       const items = Array.isArray(args.items) ? (args.items as Record<string, unknown>[]) : [];

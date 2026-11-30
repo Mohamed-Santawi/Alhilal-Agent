@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { peekFormToken } from "@/lib/forms/tokens";
 import type { Kind } from "@/lib/shipping/pricing";
 import { submitShipment, type ItemInput } from "@/lib/shipping/quote-service";
+import { hasLead } from "@/lib/bot/lead";
 
 export const runtime = "nodejs";
 
@@ -15,6 +16,7 @@ export async function POST(req: NextRequest) {
   const tok = await peekFormToken(String(body.token ?? ""), "quote");
   if (!tok) return NextResponse.json({ error: "expired" }, { status: 410 });
   if (!Array.isArray(body.items)) return bad("بيانات غير صحيحة");
+  if (!(await hasLead(tok.customer_id))) return bad("يرجى كتابة اسمك أولاً (التسجيل السريع)");
 
   const r = await submitShipment({
     customerId: tok.customer_id,

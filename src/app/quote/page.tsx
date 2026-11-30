@@ -32,7 +32,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     listContainerOptions(),
     listMainCities(),
     getShippingSettings(),
-    db().from("customers").select("code, registration_complete").eq("id", tok.customer_id).single(),
+    db().from("customers").select("code, registration_complete, full_name, wa_id").eq("id", tok.customer_id).single(),
   ]);
 
   return (
@@ -47,6 +47,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
         remoteFee={settings.remote_fee_per_carton}
         transit={{ air: settings.transit_air_ar, sea: settings.transit_sea_ar }}
         customsNotice={settings.customs_notice_ar}
+        lead={{ name: cust.data?.full_name ?? "", phone: cust.data?.wa_id ? `+${cust.data.wa_id}` : "" }}
       />
     </Shell>
   );

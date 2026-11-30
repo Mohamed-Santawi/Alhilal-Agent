@@ -44,8 +44,8 @@ function validate(v: Values): Errors {
   return e;
 }
 
-export default function RegisterForm({ token, privacyUrl }: { token: string; privacyUrl: string }) {
-  const [v, setV] = useState<Values>(initial);
+export default function RegisterForm({ token, privacyUrl, name = "" }: { token: string; privacyUrl: string; name?: string }) {
+  const [v, setV] = useState<Values>({ ...initial, full_name: name }); // prefilled from the quick registration
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState<"idle" | "sending" | "done" | "expired" | "error">("idle");
   const [done, setDone] = useState<{ code: string; name: string } | null>(null);

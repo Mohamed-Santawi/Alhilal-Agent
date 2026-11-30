@@ -48,8 +48,14 @@ export default function QuoteForm(props: {
   token: string; categories: Category[]; containers: Container[]; cities: string[];
   samples: boolean; divisor: number; remoteFee: number | null;
   transit: { air: string; sea: string }; customsNotice: string;
+  lead: { name: string; phone: string };
 }) {
-  const { token, categories, containers, cities, samples, divisor, remoteFee, transit, customsNotice } = props;
+  const { token, categories, containers, cities, samples, divisor, remoteFee, transit, customsNotice, lead } = props;
+  // Stage 1 registration: name (+ the WhatsApp mobile) before any price is shown
+  const [leadDone, setLeadDone] = useState(!!lead.name);
+  const [leadName, setLeadName] = useState(lead.name);
+  const [consent, setConsent] = useState(false); // PDPL: consent must be an explicit choice
+  const [leadBusy, setLeadBusy] = useState(false);
 
   const [step, setStep] = useState<StepKey>("method");
   const [method, setMethod] = useState<"" | "air" | "sea">("");
@@ -255,6 +261,44 @@ export default function QuoteForm(props: {
             <button onClick={restart} className={btnGhost}>حساب تسعيرة أخرى</button>
           </>
         )}
+      </div>
+    );
+  }
+
+  // =================== Quick registration ===================
+  if (!leadDone) {
+    const saveLead = async () => {
+      if (leadName.trim().length < 3) { setError("يرجى كتابة اسمك"); return; }
+      setLeadBusy(true); setError("");
+      try {
+        const res = await fetch("/api/lead", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, name: leadName, consent }) });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok) setLeadDone(true);
+        else setError(res.status === 410 ? "انتهت صلاحية الرابط. يرجى العودة إلى الواتساب وطلب الحاسبة من القائمة." : json.error ?? "حدثت مشكلة، يرجى المحاولة مرة أخرى.");
+      } catch { setError("حدثت مشكلة في الاتصال، يرجى المحاولة مرة أخرى."); }
+      finally { setLeadBusy(false); }
+    };
+    return (
+      <div className="space-y-5">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-[#0B1B3A]">🧮 حاسبة أسعار الشحن</h2>
+          <p className="mt-1 text-sm text-slate-500">خطوة واحدة قبل عرض الأسعار</p>
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-sm text-slate-600">الاسم</span>
+          <input value={leadName} onChange={(e) => setLeadName(e.target.value)} maxLength={80} autoComplete="name" placeholder="الاسم الكامل" className={input} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-slate-600">رقم الجوال</span>
+          <input value={lead.phone} readOnly dir="ltr" className={`${input} bg-slate-50 text-slate-500`} />
+          <span className="mt-1 block text-xs text-slate-400">رقم الواتساب الذي تتواصل منه معنا</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm leading-6 text-slate-600">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 accent-[#B8923B]" />
+          أوافق على استلام العروض والتحديثات من هلال الشرق على الواتساب
+        </label>
+        {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">{error}</p>}
+        <button type="button" onClick={saveLead} disabled={leadBusy} className={btnGold}>{leadBusy ? "يرجى الانتظار..." : "متابعة إلى الحاسبة"}</button>
       </div>
     );
   }

@@ -29,11 +29,11 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const cust = await db().from("customers").select("code").eq("id", tok.customer_id).single();
+  const cust = await db().from("customers").select("code, full_name").eq("id", tok.customer_id).single();
 
   return (
     <Shell code={cust.data?.code}>
-      <RegisterForm token={t} privacyUrl={privacyUrl() ?? "/privacy"} />
+      <RegisterForm token={t} privacyUrl={privacyUrl() ?? "/privacy"} name={cust.data?.full_name ?? ""} />
     </Shell>
   );
 }
