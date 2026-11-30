@@ -109,16 +109,18 @@ export const wa = {
   image: (to: string, link: string, caption?: string) =>
     callApi({ to, type: "image", image: { link, ...(caption ? { caption } : {}) } }),
 
-  template: (to: string, name: string, lang = "ar", bodyParams: string[] = []) =>
+  /** Approved template; `buttonPayloads[i]` is returned to us when the customer taps quick-reply button i. */
+  template: (to: string, name: string, lang = "ar", bodyParams: string[] = [], buttonPayloads: string[] = []) =>
     callApi({
       to,
       type: "template",
       template: {
         name,
         language: { code: lang },
-        components: bodyParams.length
-          ? [{ type: "body", parameters: bodyParams.map((t) => ({ type: "text", text: t })) }]
-          : [],
+        components: [
+          ...(bodyParams.length ? [{ type: "body", parameters: bodyParams.map((t) => ({ type: "text", text: t })) }] : []),
+          ...buttonPayloads.map((payload, i) => ({ type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload }] })),
+        ],
       },
     }),
 

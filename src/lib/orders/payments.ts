@@ -187,7 +187,7 @@ export async function rejectPayment(paymentId: string, staffId: string, reason: 
   await audit(staffId, "payment.rejected", "payments", paymentId, { reason });
   const sent = await messageCustomer(o.customer_id,
     `⚠️ لم نتمكن من تأكيد التحويل للطلب *${o.code}*.${reason ? `\nالسبب: ${reason}` : ""}\n\nيمكنك إرسال إيصال آخر، أو التحدث مع موظف.`,
-    payButtons(o.id));
+    payButtons(o.id), { ref: o.code, detailsPayload: `order:${o.id}` });
   return { ok: true as const, notified: sent.ok, reason: sent.reason };
 }
 

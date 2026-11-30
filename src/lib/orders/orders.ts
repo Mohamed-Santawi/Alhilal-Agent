@@ -43,22 +43,44 @@ function statusFor(stages: Stage[], key: string) {
   return "in_progress";
 }
 
-/** Sends a WhatsApp text (or buttons) to the customer and logs it. Returns false if WhatsApp refused (e.g. outside the 24h window). */
-export async function messageCustomer(customerId: string, text: string, buttons?: { id: string; title: string }[]): Promise<{ ok: boolean; reason?: string }> {
+/** Template variables can't contain new lines, tabs or more than 4 spaces in a row. */
+export const flatParam = (t: string, max = 850) =>
+  t.replace(/[*_~]/g, "").replace(/\s*\n+\s*/g, " — ").replace(/\t/g, " ").replace(/ {2,}/g, " ").trim().slice(0, max) || "—";
+
+/** What to send if WhatsApp refuses a free message (customer's 24h window closed): the approved notice template. */
+export type Fallback = { ref: string; detailsPayload: string };
+
+/**
+ * Sends a WhatsApp text (or buttons) to the customer and logs it.
+ * Outside the 24h window WhatsApp refuses free messages; if CUSTOMER_NOTICE_TEMPLATE is set and a fallback is given,
+ * the same update goes out as the approved template (order number + text, buttons «تفاصيل الطلب» / «طلباتي»).
+ */
+export async function messageCustomer(customerId: string, text: string, buttons?: { id: string; title: string }[], fallback?: Fallback): Promise<{ ok: boolean; reason?: string; viaTemplate?: boolean }> {
+  const [cust, conv] = await Promise.all([
+    db().from("customers").select("wa_id").eq("id", customerId).single(),
+    db().from("conversations").select("id").eq("customer_id", customerId).maybeSingle(),
+  ]);
+  const to = cust.data?.wa_id as string;
   try {
-    const [cust, conv] = await Promise.all([
-      db().from("customers").select("wa_id").eq("id", customerId).single(),
-      db().from("conversations").select("id").eq("customer_id", customerId).maybeSingle(),
-    ]);
-    const r = buttons ? await wa.buttons(cust.data!.wa_id, text, buttons) : await wa.text(cust.data!.wa_id, text);
+    const r = buttons && text.length <= 1000 ? await wa.buttons(to, text, buttons) : await wa.text(to, text);
     if (conv.data) await logOutbound(conv.data.id, r.messages?.[0]?.id, buttons ? "interactive" : "text", text);
     return { ok: true };
   } catch (e) {
     const code = e instanceof WaApiError ? e.code : undefined;
+    const template = process.env.CUSTOMER_NOTICE_TEMPLATE;
+    if (fallback && template && (code === 131047 || code === 131026)) {
+      try {
+        const r = await wa.template(to, template, "ar", [fallback.ref, flatParam(text)], [fallback.detailsPayload, "act:my_orders"]);
+        if (conv.data) await logOutbound(conv.data.id, r.messages?.[0]?.id, "template", text);
+        return { ok: true, viaTemplate: true };
+      } catch (e2) {
+        console.warn("[orders] template fallback failed", e2 instanceof WaApiError ? e2.code : e2);
+      }
+    }
     console.warn("[orders] customer message failed", code ?? e);
     return {
       ok: false,
-      reason: code === 131047 ? "مرّ أكثر من 24 ساعة على آخر رسالة من العميل (يلزم قالب رسالة معتمد)"
+      reason: code === 131047 ? "مرّ أكثر من 24 ساعة على آخر رسالة من العميل، وقالب الإشعار غير مفعّل بعد"
         : code === 131030 ? "رقم العميل غير مضاف لقائمة الأرقام المسموح بها في الرقم التجريبي"
         : "تعذّر إرسال رسالة واتساب",
     };
@@ -86,6 +108,7 @@ async function sendCreated(order: Order, first?: Stage) {
     order.customer_id,
     createdMessage(order, first, payable ? paymentInstructions(order, bank) : undefined),
     payable ? payButtons(order.id) : orderButtons(order.id),
+    { ref: order.code, detailsPayload: `order:${order.id}` },
   );
 }
 
@@ -178,6 +201,7 @@ export async function setStage(orderId: string, stageKey: string, actor: string,
       order.customer_id,
       payable ? `${text}\n\n${paymentInstructions(order, bank!)}` : text,
       payable ? payButtons(order.id) : orderButtons(order.id),
+      { ref: order.code, detailsPayload: `order:${order.id}` },
     );
     notified = sent.ok; reason = sent.reason;
   }
@@ -197,7 +221,7 @@ export async function cancelOrder(orderId: string, actor: string, reason: string
   await db().from("orders").update({ status: "cancelled", cancelled_reason: reason || null }).eq("id", orderId);
   let notified: boolean | null = null, why: string | undefined;
   if (notify) {
-    const sent = await messageCustomer(order.customer_id, `تم إلغاء طلبك *${order.code}*.${reason ? `\nالسبب: ${reason}` : ""}\n\nلأي استفسار يمكنك التحدث مع موظف.`, orderButtons());
+    const sent = await messageCustomer(order.customer_id, `تم إلغاء طلبك *${order.code}*.${reason ? `\nالسبب: ${reason}` : ""}\n\nلأي استفسار يمكنك التحدث مع موظف.`, orderButtons(), { ref: order.code, detailsPayload: `order:${order.id}` });
     notified = sent.ok; why = sent.reason;
   }
   await db().from("order_events").insert({ order_id: orderId, from_status: order.status, to_status: "cancelled", from_stage: order.stage, actor, note: reason || null, notified });
@@ -238,7 +262,7 @@ export async function sendFclOffer(quoteId: string, base: number, note: string, 
   const sent = await messageCustomer(q.data.customer_id, text, [
     { id: `quote:go:${quoteId}`, title: "قبول العرض" },
     { id: "act:human", title: "التحدث مع موظف" },
-  ]);
+  ], { ref: q.data.code, detailsPayload: `q:${quoteId}` }); // template → «تفاصيل الطلب» shows the offer with «قبول العرض»
   await audit(staffId, "fcl.offer_sent", "shipping_quotes", quoteId, { base, total, notified: sent.ok });
   return { ok: true as const, notified: sent.ok, reason: sent.reason, total };
 }
