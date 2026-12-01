@@ -5,6 +5,7 @@ import { submitShipment, type ItemInput } from "@/lib/shipping/quote-service";
 import { hasLead } from "@/lib/bot/lead";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const bad = (error: string) => NextResponse.json({ error }, { status: 422 });
 
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
     items: body.items as ItemInput[],
     city: String(body.city ?? ""),
     requirePhotos: true,
+    background: true,
     containers: Array.isArray(body.containers) ? body.containers : [],
     port: body.port,
     factory_address: body.factory_address,

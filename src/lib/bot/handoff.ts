@@ -37,8 +37,8 @@ export async function handoffToHuman(customer: Customer, conv: Conversation, rea
   await audit("bot", "conversation.handoff", "conversations", conv.id, { reason });
 
   const deptName = dept ? (await db().from("departments").select("name_ar").eq("key", dept).maybeSingle()).data?.name_ar : null;
-  const text = `تم تحويل محادثتك إلى ${deptName ? `*${deptName}*` : "أحد موظفي خدمة العملاء"} 👤\nسيتواصل معك أحد الموظفين في أقرب وقت خلال أوقات العمل.`;
-  const r = await wa.text(customer.wa_id, text);
+  const text = `تم تحويل محادثتك إلى ${deptName ? `*${deptName}*` : "أحد موظفي خدمة العملاء"} 👤\nسيتواصل معك أحد الموظفين في أقرب وقت خلال أوقات العمل.\n\nيمكنك العودة إلى المساعد الآلي في أي وقت من الزر أدناه.`;
+  const r = await wa.buttons(customer.wa_id, text, [{ id: "act:bot", title: "العودة للمساعد الآلي" }]);
   await logOutbound(conv.id, r.messages?.[0]?.id, "text", text);
 }
 
@@ -54,6 +54,16 @@ export async function isHumanMode(conv: Conversation): Promise<boolean> {
     return false;
   }
   return true;
+}
+
+/** Ends human mode and gives the chat back to the bot (customer pressed «العودة للمساعد الآلي»). */
+export async function backToBot(conv: Conversation) {
+  const { human_until: _h, ...rest } = conv.state;
+  conv.state = rest;
+  conv.mode = "bot";
+  await db().from("conversations").update({ mode: "bot", state: rest, assigned_staff: null }).eq("id", conv.id);
+  await db().from("tasks").update({ status: "done", done_at: new Date().toISOString(), note: "عاد العميل إلى المساعد الآلي" })
+    .eq("customer_id", conv.customer_id).eq("type", "handoff").eq("status", "open");
 }
 
 /** Fallback when the AI is off: the customer picks the department from a list. */

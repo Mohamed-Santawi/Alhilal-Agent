@@ -5,6 +5,7 @@ import { createAndSendQuote } from "../shipping/quote-service";
 import { FCL_SERVICES, PORTS } from "../shipping/pricing";
 import { sendMainMenu } from "../bot/menu";
 import { requestService, sendQuoteLink } from "../bot/quotes";
+import { sendSourcingLink } from "../bot/sourcing";
 import { customerOrdersData } from "../orders/orders";
 import { saveLead } from "../bot/lead";
 import { getBank, paymentInstructions, payButtons } from "../orders/bank";
@@ -66,6 +67,10 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     type: "function",
     function: { name: "send_calculator_link", description: "يرسل للعميل رابط حاسبة أسعار الشحن (نموذج يدخل فيه الكراتين بنفسه).", parameters: obj({}) },
+  },
+  {
+    type: "function",
+    function: { name: "send_sourcing_form", description: "يرسل رابط نموذج «البحث عن مصنع / توريد منتج»: للعميل الذي يريد أن نبحث له عن مصنع أو مورد موثوق في الصين، أو يريد الخدمة المتكاملة (البحث والتفاوض والمتابعة والشحن). ينهي ردك.", parameters: obj({}) },
   },
   {
     type: "function",
@@ -210,6 +215,12 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
         price: s.pricing === "fixed" ? `${n(s.base_price)} ريال + الضريبة` : s.pricing === "percentage" ? `${n(s.percentage)}% من قيمة التوريد` : "حسب الطلب (يسعّرها الفريق)",
       }));
     }
+
+    case "send_sourcing_form":
+      await sendSourcingLink(customer, conv);
+      ctx.sent = true;
+      ctx.stop = true;
+      return { sent: true };
 
     case "send_calculator_link":
       await sendQuoteLink(customer, conv);

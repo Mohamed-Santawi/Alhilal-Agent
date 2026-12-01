@@ -229,6 +229,8 @@ export async function updateSettings(_: ActionResult, fd: FormData): Promise<Act
       mixed_pricing: fd.get("mixed_pricing") === "per_item" ? "per_item" : "highest",
       remote_fee_per_carton: fee?.success && fee.data > 0 ? fee.data : null,
       transit_air_ar, transit_sea_ar, customs_notice_ar,
+      sourcing_days_ar: text("sourcing_days_ar") || "من 5 إلى 7 أيام عمل تقريبية",
+      sourcing_show_factory: fd.get("sourcing_show_factory") === "on",
       bank_name: text("bank_name") || null,
       bank_account_name: text("bank_account_name") || null,
       bank_iban: text("bank_iban").replace(/\s+/g, "").toUpperCase() || null,

@@ -163,6 +163,9 @@ async function afterPaid(orderId: string, staffId: string, note?: string) {
   await db().from("tasks").update({ status: "done", done_at: new Date().toISOString(), done_by: staffId })
     .eq("order_id", orderId).eq("type", "payment_review").in("status", ["open", "in_progress"]);
   await audit(staffId, "payment.confirmed", "orders", orderId, { code: o.code });
+  // Sourcing search fee → the study starts (task for the sourcing team)
+  try { await (await import("../sourcing/service")).onSourcingFeePaid(orderId); }
+  catch (e) { console.error("[sourcing] after payment failed", e); }
 
   // Next active stage after the current one (awaiting payment → next)
   const stages = await listStages(o.track);

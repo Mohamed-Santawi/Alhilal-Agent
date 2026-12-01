@@ -14,6 +14,7 @@ export const MENU_IDS = {
   group: (g: GroupKey) => `grp:${g}`,
   service: (key: string) => `svc:${key}`,
   quote: "act:quote",
+  sourcing: "act:sourcing",
   myOrders: "act:my_orders",
   human: "act:human",
   menu: "act:menu",
@@ -33,6 +34,7 @@ export async function sendMainMenu(to: string, greeting: string) {
       title: "الخدمات",
       rows: [
         { id: MENU_IDS.quote, title: "حاسبة أسعار الشحن", description: "اعرف سعر شحنتك فوراً دون تسجيل" },
+        { id: MENU_IDS.sourcing, title: "البحث عن مصنع وتوريد", description: "نبحث لك عن مصانع موثوقة في الصين ونرسل لك تقرير المقارنة" },
         ...(Object.keys(GROUPS) as GroupKey[]).map((g) => ({
           id: MENU_IDS.group(g), title: GROUPS[g].title, description: GROUPS[g].desc,
         })),

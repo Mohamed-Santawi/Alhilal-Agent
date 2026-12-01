@@ -9,6 +9,8 @@ export type ShippingSettings = Settings & {
   transit_air_ar: string;
   transit_sea_ar: string;
   customs_notice_ar: string;
+  sourcing_days_ar: string;
+  sourcing_show_factory: boolean;
 };
 export type Handling = "standard" | "special" | "fcl_only";
 export type CategoryOption = { key: string; name_ar: string; hint_ar: string | null; kinds: Kind[]; handling: Handling };
@@ -31,6 +33,8 @@ export async function getShippingSettings(): Promise<ShippingSettings> {
     transit_air_ar: d.transit_air_ar ?? "",
     transit_sea_ar: d.transit_sea_ar ?? "",
     customs_notice_ar: d.customs_notice_ar ?? "",
+    sourcing_days_ar: d.sourcing_days_ar ?? "من 5 إلى 7 أيام عمل تقريبية",
+    sourcing_show_factory: d.sourcing_show_factory !== false,
   };
 }
 

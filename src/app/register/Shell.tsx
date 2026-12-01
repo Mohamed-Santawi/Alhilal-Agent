@@ -6,9 +6,8 @@ export function Shell({ children, code }: { children: React.ReactNode; code?: st
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" />
       <div className="mx-auto max-w-xl" style={{ fontFamily: "Tajawal, Tahoma, Arial, sans-serif" }}>
         <header className="text-center mb-6">
-          <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full border-2 border-[#D4AF5A] text-3xl shadow-[0_0_30px_rgba(212,175,90,0.25)]">
-            🌙
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/logo.png" alt="هلال الشرق" width={72} height={72} className="mx-auto mb-3 h-[72px] w-[72px] rounded-2xl border-2 border-[#D4AF5A] bg-[#FCF9F1] shadow-[0_0_30px_rgba(212,175,90,0.25)]" />
           <h1 className="text-2xl font-extrabold text-[#E9C77B]">هلال الشرق للتجارة</h1>
           <p className="text-xs tracking-[0.25em] text-[#C9B27A]/80 mt-1">HILAL ALSHARQ TRADING CO., LTD</p>
           {code && (

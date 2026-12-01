@@ -12,7 +12,8 @@ export async function POST(req: NextRequest) {
   let form: FormData;
   try { form = await req.formData(); } catch { return NextResponse.json({ error: "bad_request" }, { status: 400 }); }
 
-  const tok = await peekFormToken(String(form.get("token") ?? ""), "quote");
+  const purpose = form.get("purpose") === "sourcing" ? "sourcing" : "quote"; // calculator or sourcing form
+  const tok = await peekFormToken(String(form.get("token") ?? ""), purpose);
   if (!tok) return NextResponse.json({ error: "expired" }, { status: 410 });
 
   const photo = form.get("photo");

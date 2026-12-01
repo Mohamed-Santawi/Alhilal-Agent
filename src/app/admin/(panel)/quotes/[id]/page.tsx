@@ -140,6 +140,9 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
             <KV k="الإجمالي" v={`${sar(q.total)} ريال`} />
             <KV k="صالحة حتى" v={stamp(q.valid_until)} />
           </dl>
+          {q.breakdown && (q.kind === "air" || q.kind === "lcl") && (
+            <a href={`/admin/quote-pdf/${q.id}`} target="_blank" className="mt-3 inline-block rounded-lg bg-[#0B1B3A] px-4 py-2 text-sm font-bold text-white">📄 تحميل عرض السعر PDF</a>
+          )}
         </Card>
       )}
     </div>

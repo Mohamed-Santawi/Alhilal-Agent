@@ -2,6 +2,8 @@ import { db } from "../supabase";
 import { wa } from "../whatsapp/send";
 import { audit, logOutbound } from "../bot/repo";
 import { createTask } from "../bot/tasks";
+import { uploadQuotePdf } from "../pdf/quote-pdf";
+import { after } from "next/server";
 import {
   computeQuote, FCL_SERVICES, fclRequestMessage, isRemoteCity, LIMITS, measure, modeOf, portName, PORTS,
   quoteMessage, serviceName, validateCartons, type Carton, type Kind, type Notes, type PricedItem, type QuoteBreakdown,
@@ -20,6 +22,8 @@ export type ShipmentInput = {
   city: string;
   /** The calculator page requires photos; the AI agent can't collect them. */
   requirePhotos?: boolean;
+  /** Send the WhatsApp copy after the HTTP response (calculator page), so the page isn't kept waiting for the PDF. */
+  background?: boolean;
   // FCL only
   containers?: { key: string; count: number }[];
   port?: string;
@@ -77,16 +81,18 @@ async function validateItems(input: ShipmentInput): Promise<StoredItem[] | strin
   return out;
 }
 
-async function sendWa(customerId: string, text: string, buttons?: { id: string; title: string }[]) {
+async function sendWa(customerId: string, text: string, buttons?: { id: string; title: string }[], doc?: { mediaId: string; filename: string }) {
   try {
     const [cust, conv] = await Promise.all([
       db().from("customers").select("wa_id").eq("id", customerId).single(),
       db().from("conversations").select("id").eq("customer_id", customerId).single(),
     ]);
-    const r = buttons ? await wa.buttons(cust.data!.wa_id, text, buttons) : await wa.text(cust.data!.wa_id, text);
-    if (conv.data) await logOutbound(conv.data.id, r.messages?.[0]?.id, buttons ? "interactive" : "text", text);
+    const r = buttons ? await wa.buttons(cust.data!.wa_id, text, buttons, doc) : await wa.text(cust.data!.wa_id, text);
+    if (conv.data) await logOutbound(conv.data.id, r.messages?.[0]?.id, buttons ? "interactive" : "text", doc ? `📄 ${doc.filename}\n${text}` : text);
+    return true;
   } catch (err) {
     console.error("[shipment] WhatsApp copy failed", err);
+    return false;
   }
 }
 
@@ -132,11 +138,29 @@ export async function createAndSendQuote(input: ShipmentInput): Promise<QuoteOk 
     breakdown: b, subtotal: b.subtotal, vat_amount: b.vat_amount, total: b.total, valid_until, city, is_remote,
   });
 
-  await sendWa(input.customerId, quoteMessage({ code: quote.code, valid_until, b, notes }), [
+  const buttons = [
     { id: PROCEED(quote.id), title: "إكمال الطلب" },
     { id: AGAIN, title: "تسعيرة جديدة" },
     { id: "act:human", title: "التحدث مع موظف" },
-  ]);
+  ];
+  // One message: the quote PDF as header, a short summary, and the buttons under it.
+  // If the PDF can't be made or sent, the full text quote goes out with the same buttons.
+  const deliver = async () => {
+    const doc = await uploadQuotePdf(quote.id);
+    if (doc) {
+      const money = b.total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const until = new Date(valid_until).toLocaleDateString("en-GB", { timeZone: "Asia/Riyadh" });
+      const ok = await sendWa(input.customerId,
+        `عرض سعر الشحن رقم ${quote.code}\nالإجمالي شامل الضريبة: *${money} ريال*\nصالح حتى ${until}\n\nتفاصيل التسعيرة كاملة في الملف المرفق.`, buttons, doc);
+      if (ok) return;
+    }
+    await sendWa(input.customerId, quoteMessage({ code: quote.code, valid_until, b, notes }), buttons);
+  };
+  if (input.background) {
+    try { after(deliver); } catch { await deliver(); }
+  } else {
+    await deliver();
+  }
 
   const cust = await db().from("customers").select("registration_complete").eq("id", input.customerId).single();
   return {

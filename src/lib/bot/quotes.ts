@@ -17,7 +17,7 @@ export const QUOTE_IDS = {
 
 type Btn = { id: string; title: string };
 /** Text with "where next?" buttons (pass null for a plain text when another message follows). */
-async function say(customer: Customer, conv: Conversation, text: string, buttons: Btn[] | null = NAV_BUTTONS) {
+export async function say(customer: Customer, conv: Conversation, text: string, buttons: Btn[] | null = NAV_BUTTONS) {
   const r = buttons && text.length <= 1000 ? await wa.buttons(customer.wa_id, text, buttons) : await wa.text(customer.wa_id, text);
   await logOutbound(conv.id, r.messages?.[0]?.id, buttons ? "interactive" : "text", text);
 }

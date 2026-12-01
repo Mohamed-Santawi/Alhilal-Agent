@@ -196,6 +196,8 @@ export default function PricingView({ data }: { data: PricingData }) {
             <label><span className="mb-1 block text-xs text-slate-500">مدة الوصول — جوي (تظهر للعميل)</span><input name="transit_air_ar" defaultValue={s.transit_air_ar ?? ""} className={input} /></label>
             <label><span className="mb-1 block text-xs text-slate-500">مدة الوصول — بحري (تظهر للعميل)</span><input name="transit_sea_ar" defaultValue={s.transit_sea_ar ?? ""} className={input} /></label>
             <label className="md:col-span-2"><span className="mb-1 block text-xs text-slate-500">تنبيه الجمارك (يظهر مع كل تسعيرة)</span><input name="customs_notice_ar" defaultValue={s.customs_notice_ar ?? ""} className={input} /></label>
+            <label><span className="mb-1 block text-xs text-slate-500">مدة إعداد تقرير التوريد (تظهر في نموذج التوريد)</span><input name="sourcing_days_ar" defaultValue={s.sourcing_days_ar ?? "من 5 إلى 7 أيام عمل تقريبية"} className={input} /></label>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="sourcing_show_factory" defaultChecked={s.sourcing_show_factory !== false} className="h-4 w-4 accent-[#B8923B]" />إظهار أسماء المصانع للعميل في تقرير التوريد قبل الاعتماد</label>
           </div>
           <div className="rounded-xl bg-[#FBF6EA] p-3">
             <p className="mb-2 text-sm font-bold text-[#0B1B3A]">💳 الحساب البنكي (يظهر للعميل مع كل طلب بانتظار الدفع)</p>

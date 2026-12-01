@@ -26,17 +26,40 @@ async function callApi(payload: Record<string, unknown>) {
   return json as { messages: Array<{ id: string }> };
 }
 
+/** Uploads a file (e.g. a PDF quote) to WhatsApp and returns its media id. */
+async function uploadMedia(data: Buffer, mime: string, filename: string): Promise<string> {
+  const e = env();
+  const form = new FormData();
+  form.set("messaging_product", "whatsapp");
+  form.set("type", mime);
+  form.set("file", new Blob([new Uint8Array(data)], { type: mime }), filename);
+  const res = await fetch(`https://graph.facebook.com/${e.WHATSAPP_API_VERSION}/${e.WHATSAPP_PHONE_NUMBER_ID}/media`, {
+    method: "POST", headers: { Authorization: `Bearer ${e.WHATSAPP_TOKEN}` }, body: form,
+  });
+  const json = await res.json();
+  if (!res.ok) throw new WaApiError(res.status, json?.error?.code, json);
+  return json.id as string;
+}
+
 export const wa = {
+  uploadMedia,
+
+  /** A document (PDF) by media id, shown with its file name and an optional caption. */
+  document: (to: string, mediaId: string, filename: string, caption?: string) =>
+    callApi({ to, type: "document", document: { id: mediaId, filename, ...(caption ? { caption } : {}) } }),
+
   text: (to: string, body: string) =>
     callApi({ to, type: "text", text: { body, preview_url: true } }),
 
-  buttons: (to: string, body: string, buttons: Button[]) => {
+  /** Reply buttons. `doc` attaches a PDF as the message header, so the file and its buttons arrive as one message. */
+  buttons: (to: string, body: string, buttons: Button[], doc?: { mediaId: string; filename: string }) => {
     if (buttons.length > 3) throw new Error("WhatsApp allows max 3 reply buttons");
     return callApi({
       to,
       type: "interactive",
       interactive: {
         type: "button",
+        ...(doc ? { header: { type: "document", document: { id: doc.mediaId, filename: doc.filename } } } : {}),
         body: { text: body },
         action: { buttons: buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) },
       },

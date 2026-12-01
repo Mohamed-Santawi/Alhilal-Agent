@@ -5,10 +5,12 @@ import { GROUPS, MENU_IDS, sendGroupMenu, sendMainMenu, type GroupKey } from "./
 import { registrationSummary, saveRegistration } from "./registration";
 import { handleChatRegistration, startRegistration } from "./registration-chat";
 import { onRegistered, proceedWithQuote, QUOTE_IDS, requestService, sendMyOrders, sendOrderDetail, sendQuoteDetail, sendQuoteLink } from "./quotes";
-import { handoffToHuman, isHumanMode, requestHuman, routePendingHandoff } from "./handoff";
+import { backToBot, handoffToHuman, isHumanMode, requestHuman, routePendingHandoff } from "./handoff";
 import { listDepartments } from "./tasks";
 import { agentEnabled, runAgent } from "../ai/agent";
 import { confirmCandidate, handleReceiptMedia, startReceipt } from "../orders/payments";
+import { handleSourcingButton, sendSourcingLink, SOURCING_MENU_ID } from "./sourcing";
+import { isSourcingService } from "../sourcing/types";
 
 /**
  * Quote first, register later:
@@ -25,7 +27,20 @@ export async function handleIncoming(msg: Inbound) {
 
   wa.markRead(msg.waMessageId).catch(() => {});
 
-  if (await isHumanMode(conv)) return; // a staff member owns this chat; bot stays silent until it expires
+  if (await isHumanMode(conv)) {
+    // The customer can leave the staff chat: «العودة للمساعد الآلي», or any menu/order button they tap
+    const tapped = msg.replyId ?? "";
+    const word = (msg.text ?? "").replace(/[\s.!؟?]+/g, "");
+    const wantsBot = tapped === "act:bot" || /^(القائمة|القائمه|قائمه|قائمة)$/.test(word) ||
+      (tapped && !tapped.startsWith("opt:") && tapped !== "act:human" && !tapped.startsWith("dept:"));
+    if (!wantsBot) return; // a staff member owns this chat; bot stays silent until it expires
+    await backToBot(conv);
+    if (tapped === "act:bot" || !tapped) {
+      await sendMainMenu(msg.waId, "عدت إلى المساعد الآلي 🤖 كيف يمكننا مساعدتك؟");
+      return logOutbound(conv.id, undefined, "interactive", "[عاد العميل إلى المساعد الآلي — القائمة الرئيسية]");
+    }
+    // otherwise: carry on and handle the button they tapped
+  }
 
   const reply = async (text: string) => {
     const r = await wa.text(msg.waId, text);
@@ -53,6 +68,10 @@ export async function handleIncoming(msg: Inbound) {
   if (id === MENU_IDS.quote || id === QUOTE_IDS.again) return sendQuoteLink(customer, conv);
   if (id.startsWith("quote:go:")) return proceedWithQuote(customer, conv, id.slice("quote:go:".length), startRegistration);
 
+  // --- 3b. Product sourcing (web form → PDF → fee → report) ---
+  if (id === SOURCING_MENU_ID) return sendSourcingLink(customer, conv);
+  if (id.startsWith("src:") && (await handleSourcingButton(customer, conv, id))) return;
+
   // --- 4. Menu navigation ---
   if (id.startsWith("grp:")) {
     const g = id.slice(4) as GroupKey;
@@ -61,6 +80,7 @@ export async function handleIncoming(msg: Inbound) {
   if (id.startsWith("svc:")) {
     const key = id.slice(4);
     if (key === "shipping_lcl" || key === "shipping_fcl") return sendQuoteLink(customer, conv); // shipping → calculator first
+    if (isSourcingService(key)) return sendSourcingLink(customer, conv); // factory search → sourcing form
     if (!customer.registration_complete) {
       conv.state = { ...conv.state, pending_service: { key, name: msg.text ?? key } };
       await setState(conv.id, conv.state);
@@ -77,6 +97,10 @@ export async function handleIncoming(msg: Inbound) {
   // Image / PDF: maybe a bank transfer receipt
   if (msg.media && (msg.media.kind === "image" || msg.media.kind === "document")) {
     if (await handleReceiptMedia(customer, conv, msg.media)) return;
+  }
+  if (id === "act:bot") { // already back with the bot (human mode expired)
+    await sendMainMenu(msg.waId, "كيف يمكننا مساعدتك؟ اختر من القائمة 👇");
+    return logOutbound(conv.id, undefined, "interactive", "[القائمة الرئيسية]");
   }
   if (id === MENU_IDS.menu) {
     if (conv.state.handoff_pending) { const { handoff_pending: _p, ...rest } = conv.state; conv.state = rest; await setState(conv.id, rest); }

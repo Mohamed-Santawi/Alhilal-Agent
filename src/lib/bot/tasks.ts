@@ -2,7 +2,7 @@ import { db } from "../supabase";
 import { wa } from "../whatsapp/send";
 import { publicBaseUrl } from "../env";
 
-export type TaskType = "handoff" | "shipping_quote" | "fcl_request" | "special_request" | "service_request" | "payment_review";
+export type TaskType = "handoff" | "shipping_quote" | "fcl_request" | "special_request" | "service_request" | "payment_review" | "sourcing_request" | "sourcing_followup";
 
 export const TASK_TYPE_AR: Record<string, string> = {
   handoff: "طلب التحدث مع موظف",
@@ -11,6 +11,8 @@ export const TASK_TYPE_AR: Record<string, string> = {
   special_request: "تسعير منتجات خاصة",
   payment_review: "مراجعة تحويل بنكي",
   service_request: "طلب خدمة",
+  sourcing_request: "دراسة توريد (البحث عن مصنع)",
+  sourcing_followup: "متابعة طلب توريد",
 };
 
 export type Department = { key: string; name_ar: string; description_ar: string | null; show_to_customer: boolean; sort_order: number; active: boolean };
@@ -46,7 +48,7 @@ export async function pickAssignee(department: string | null): Promise<{ id: str
  * auto-assigned to its least-busy member, and only that department is alerted on WhatsApp.
  */
 export async function createTask(t: {
-  customer_id: string; type: TaskType; title: string; due_hours?: number; quote_id?: string; order_id?: string;
+  customer_id: string; type: TaskType; title: string; due_hours?: number; quote_id?: string; order_id?: string; sourcing_id?: string;
   department?: string | null;
   /** Extra lines / image for the staff WhatsApp alert (the title is always included). */
   alert?: { text?: string; imageUrl?: string };
@@ -59,6 +61,7 @@ export async function createTask(t: {
     title: t.title.slice(0, 300),
     quote_id: t.quote_id ?? null,
     order_id: t.order_id ?? null,
+    ...(t.sourcing_id ? { sourcing_id: t.sourcing_id } : {}),
     department_key: department,
     assigned_to: assignee?.id ?? null,
     due_at: new Date(Date.now() + (t.due_hours ?? 24) * 3600_000).toISOString(),
