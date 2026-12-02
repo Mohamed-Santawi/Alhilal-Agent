@@ -1,7 +1,7 @@
 import type { Inbound } from "../whatsapp/types";
 import { wa } from "../whatsapp/send";
 import { getOrCreateConversation, getOrCreateCustomer, logInbound, logOutbound, setState } from "./repo";
-import { GROUPS, MENU_IDS, sendGroupMenu, sendMainMenu, type GroupKey } from "./menu";
+import { GROUPS, MENU_IDS, sendGroupMenu, sendMainMenu, stripIcon, WELCOME_NEW, type GroupKey } from "./menu";
 import { registrationSummary, saveRegistration } from "./registration";
 import { handleChatRegistration, startRegistration } from "./registration-chat";
 import { onRegistered, proceedWithQuote, QUOTE_IDS, requestService, sendMyOrders, sendOrderDetail, sendQuoteDetail, sendQuoteLink } from "./quotes";
@@ -79,14 +79,15 @@ export async function handleIncoming(msg: Inbound) {
   }
   if (id.startsWith("svc:")) {
     const key = id.slice(4);
+    const svcName = stripIcon(msg.text ?? "") || key;
     if (key === "shipping_lcl" || key === "shipping_fcl") return sendQuoteLink(customer, conv); // shipping → calculator first
     if (isSourcingService(key)) return sendSourcingLink(customer, conv); // factory search → sourcing form
     if (!customer.registration_complete) {
-      conv.state = { ...conv.state, pending_service: { key, name: msg.text ?? key } };
+      conv.state = { ...conv.state, pending_service: { key, name: svcName } };
       await setState(conv.id, conv.state);
-      return startRegistration(customer, conv, `لبدء طلب *${msg.text ?? "الخدمة"}*، نحتاج إلى تسجيل بياناتك مرة واحدة فقط.`);
+      return startRegistration(customer, conv, `لبدء طلب *${svcName}*، نحتاج إلى تسجيل بياناتك مرة واحدة فقط.`);
     }
-    return requestService(customer, conv, key, msg.text ?? key);
+    return requestService(customer, conv, key, svcName);
   }
   if (id === MENU_IDS.myOrders) return sendMyOrders(customer, conv);
   if (id.startsWith("order:")) return sendOrderDetail(customer, conv, id.slice("order:".length));
@@ -130,7 +131,7 @@ export async function handleIncoming(msg: Inbound) {
 
   if (isNew) {
     // First contact: deterministic welcome + menu, then answer the question if there was one.
-    await sendMainMenu(msg.waId, "أهلاً بك في *هلال الشرق للتجارة* 🌙\nمنصة الخدمات التجارية المتكاملة للاستيراد من الصين.\n\nيمكنك حساب سعر شحنتك فوراً، أو اختيار الخدمة التي تحتاجها، أو كتابة سؤالك 👇");
+    await sendMainMenu(msg.waId, WELCOME_NEW);
     await logOutbound(conv.id, undefined, "interactive", "[رسالة ترحيب + القائمة]");
     if (agentEnabled() && text && !justGreeting) await runAgent(customer, conv, msg.waMessageId);
     return;

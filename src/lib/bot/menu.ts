@@ -2,18 +2,68 @@ import { db } from "../supabase";
 import { wa } from "../whatsapp/send";
 
 // 19 service rows > WhatsApp's 10-row limit → two levels: groups first, then services.
+// WhatsApp lists are text-only: emoji are the "icons". Limits: row title ≤ 24, description ≤ 72.
 export const GROUPS = {
-  sourcing:            { title: "التوريد والفحص",        desc: "تسعيرة، مصانع، توريد متكامل، فحص، دراسة خط إنتاج" },
-  shipping_compliance: { title: "الشحن والامتثال",       desc: "شحن جزئي وحاويات، سابر، هيئة الغذاء والدواء، تخليص" },
-  legal:               { title: "الخدمات القانونية",     desc: "استشارات جمركية: اللجان الجمركية ومخالفات الغذاء والدواء والاستيراد",
-    intro: "⚖️ *الخدمات القانونية*\nتقديم الاستشارات الجمركية في قضايا اللجان الجمركية والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير." },
-  tech:                { title: "البرمجة والأتمتة",      desc: "مواقع ومتاجر إلكترونية، بوتات واتساب ذكية، أتمتة الأعمال",
-    intro: "💻 *البرمجة والأتمتة*\nنصمم ونبرمج المواقع والمتاجر الإلكترونية، ونبني بوتات واتساب بالذكاء الاصطناعي، ونؤتمت أعمالك المتكررة." },
+  sourcing: {
+    icon: "📦", title: "التوريد والفحص", desc: "تسعيرة منتج • توريد متكامل • فحص الجودة • دراسة خط إنتاج",
+    intro: "📦 *التوريد والفحص*\nمن طلب التسعيرة حتى فحص البضاعة قبل الشحن، فريقنا في الصين يتابع معك كل التفاصيل ✅",
+  },
+  shipping_compliance: {
+    icon: "🚢", title: "الشحن والامتثال", desc: "شحن جوي وبحري • حاويات • سابر • الغذاء والدواء • تخليص",
+    intro: "🚢 *الشحن والامتثال*\nنشحن بضاعتك من الصين حتى باب منزلك، ونتولى الشهادات والتخليص الجمركي بالكامل ✅",
+  },
+  legal: {
+    icon: "⚖️", title: "الخدمات القانونية", desc: "استشارات جمركية • اللجان الجمركية • مخالفات الغذاء والاستيراد",
+    intro: "⚖️ *الخدمات القانونية*\nتقديم الاستشارات الجمركية في قضايا اللجان الجمركية والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير.",
+  },
+  tech: {
+    icon: "💻", title: "البرمجة والأتمتة", desc: "مواقع ومتاجر إلكترونية • بوتات واتساب ذكية • أتمتة الأعمال",
+    intro: "💻 *البرمجة والأتمتة* ✨\nنصمم ونبرمج المواقع والمتاجر الإلكترونية، ونبني بوتات واتساب بالذكاء الاصطناعي ترد على عملائك 24/7، ونؤتمت أعمالك المتكررة 🚀",
+  },
 } as const;
+export type GroupKey = keyof typeof GROUPS;
 
 /** Department that handles requests for each menu section (default routing otherwise). */
 export const GROUP_DEPARTMENT: Partial<Record<GroupKey, string>> = { tech: "tech" };
-export type GroupKey = keyof typeof GROUPS;
+
+/** Short, icon-led row titles for the WhatsApp list (the full name stays in the DB / admin). */
+const SERVICE_ROW: Record<string, string> = {
+  integrated_sourcing: "🤝 التوريد المتكامل",
+  quote_request:       "💲 طلب تسعيرة منتج",
+  factory_1:           "🏭 البحث عن مصنع واحد",
+  factory_3:           "📊 3 مصانع مع مقارنة",
+  production_study:    "📐 دراسة خط إنتاج",
+  inspection_hilal:    "🔍 فحص بفريق هلال الشرق",
+  inspection_3rd:      "🛡️ فحص بطرف ثالث",
+  shipping_lcl:        "✈️ شحن جوي / جزئي LCL",
+  shipping_fcl:        "🚢 حاوية كاملة FCL",
+  saber:               "📜 شهادات سابر SABER",
+  sfda:                "🧪 هيئة الغذاء والدواء",
+  customs:             "🛃 التخليص الجمركي",
+  legal_consult:       "💬 استشارة قانونية",
+  legal_contract:      "📝 صياغة العقود",
+  legal_appeal:        "📄 لائحة استئناف",
+  legal_defense:       "🛡️ مذكرة دفاع",
+  legal_najiz:         "🏛️ رفع دعوى عبر ناجز",
+  web_dev:             "🌐 تصميم وبرمجة المواقع",
+  automation:          "🤖 البوتات والأتمتة",
+};
+
+/** Row titles carry an emoji; strip it when the title is echoed back as the service name. */
+export const stripIcon = (s: string) => s.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+
+/** First-contact welcome (shown above the main menu). */
+export const WELCOME_NEW = [
+  "أهلاً وسهلاً بك في *هلال الشرق للتجارة* 🌙",
+  "شريكك الموثوق للاستيراد من الصين 🇨🇳 إلى السعودية 🇸🇦",
+  "",
+  "🧮 احسب سعر شحنتك فوراً",
+  "🏭 نبحث لك عن المصانع الموثوقة",
+  "🚢 شحن جوي وبحري حتى باب منزلك",
+  "💻 برمجة المواقع وبوتات واتساب الذكية",
+  "",
+  "اضغط *اختر الخدمة* بالأسفل، أو اكتب سؤالك مباشرة 👇",
+].join("\n");
 
 export const MENU_IDS = {
   group: (g: GroupKey) => `grp:${g}`,
@@ -34,31 +84,31 @@ export const NAV_BUTTONS = [
 ];
 
 export async function sendMainMenu(to: string, greeting: string) {
-  return wa.list(to, greeting, "اختر الخدمة", [
+  return wa.list(to, greeting, "✨ اختر الخدمة", [
     {
-      title: "الخدمات",
+      title: "🌙 خدماتنا",
       rows: [
-        { id: MENU_IDS.quote, title: "حاسبة أسعار الشحن", description: "اعرف سعر شحنتك فوراً دون تسجيل" },
-        { id: MENU_IDS.sourcing, title: "البحث عن مصنع وتوريد", description: "نبحث لك عن مصانع موثوقة في الصين ونرسل لك تقرير المقارنة" },
+        { id: MENU_IDS.quote, title: "🧮 حاسبة أسعار الشحن", description: "⚡ احسب سعر شحنتك فوراً وبدون تسجيل" },
+        { id: MENU_IDS.sourcing, title: "🏭 البحث عن مصنع وتوريد", description: "🔎 مصانع موثوقة في الصين + تقرير مقارنة بين العروض" },
         ...(Object.keys(GROUPS) as GroupKey[]).map((g) => ({
-          id: MENU_IDS.group(g), title: GROUPS[g].title, description: GROUPS[g].desc,
+          id: MENU_IDS.group(g), title: `${GROUPS[g].icon} ${GROUPS[g].title}`, description: GROUPS[g].desc,
         })),
       ],
     },
     {
-      title: "حسابي",
+      title: "👤 حسابي",
       rows: [
-        { id: MENU_IDS.myOrders, title: "طلباتي", description: "الطلبات والفواتير والشحنات" },
-        { id: MENU_IDS.human, title: "التحدث مع موظف" },
+        { id: MENU_IDS.myOrders, title: "📋 طلباتي", description: "الطلبات والفواتير ومتابعة الشحنات" },
+        { id: MENU_IDS.human, title: "🎧 التحدث مع موظف", description: "فريقنا جاهز لخدمتك" },
       ],
     },
   ]);
 }
 
 function priceLabel(s: { pricing: string; base_price: number | null; percentage: number | null }) {
-  if (s.pricing === "fixed") return `${Number(s.base_price).toLocaleString("en")} ريال + الضريبة`;
-  if (s.pricing === "percentage") return `${s.percentage}% من قيمة التوريد`;
-  return "السعر حسب الطلب";
+  if (s.pricing === "fixed") return `💰 ${Number(s.base_price).toLocaleString("en")} ريال + الضريبة`;
+  if (s.pricing === "percentage") return `💰 ${s.percentage}% من قيمة التوريد`;
+  return "📝 السعر حسب الطلب — عرض سعر خلال 24 ساعة";
 }
 
 export async function sendGroupMenu(to: string, group: GroupKey) {
@@ -68,8 +118,8 @@ export async function sendGroupMenu(to: string, group: GroupKey) {
     .eq("menu_group", group).eq("active", true)
     .order("sort_order");
   if (r.error) throw r.error;
-  const g = GROUPS[group] as { title: string; intro?: string };
-  return wa.list(to, g.intro ? `${g.intro}\n\nاختر الخدمة 👇` : `خدمات ${g.title}:`, "عرض الخدمات", [
-    { title: GROUPS[group].title, rows: r.data.map((s) => ({ id: MENU_IDS.service(s.key), title: s.name_ar, description: priceLabel(s) })) },
+  const g = GROUPS[group];
+  return wa.list(to, `${g.intro}\n\nاختر الخدمة المناسبة لك 👇`, "📋 عرض الخدمات", [
+    { title: `${g.icon} ${g.title}`, rows: r.data.map((s) => ({ id: MENU_IDS.service(s.key), title: SERVICE_ROW[s.key] ?? `▫️ ${s.name_ar}`, description: priceLabel(s) })) },
   ]);
 }
