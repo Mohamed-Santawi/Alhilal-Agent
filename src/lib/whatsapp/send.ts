@@ -11,6 +11,19 @@ export class WaApiError extends Error {
   }
 }
 
+/**
+ * Users who adopted a WhatsApp username may arrive with only a business-scoped user ID
+ * (BSUID, e.g. "SA.1349120865530274"). Those must be addressed via `recipient`, not `to`.
+ */
+export const isBsuid = (id: string) => /^[A-Z]{2}\./.test(id);
+function toRecipient(payload: Record<string, unknown>) {
+  const to = payload.to;
+  if (typeof to !== "string" || !isBsuid(to)) return payload;
+  const { to: _omit, ...rest } = payload;
+  void _omit;
+  return { recipient_type: "individual", ...rest, recipient: to };
+}
+
 async function callApi(payload: Record<string, unknown>) {
   const e = env();
   const res = await fetch(
@@ -18,7 +31,7 @@ async function callApi(payload: Record<string, unknown>) {
     {
       method: "POST",
       headers: { Authorization: `Bearer ${e.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
+      body: JSON.stringify({ messaging_product: "whatsapp", ...toRecipient(payload) }),
     },
   );
   const json = await res.json();

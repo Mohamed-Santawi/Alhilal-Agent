@@ -4,7 +4,8 @@ export type WaMedia = { id: string; mime_type?: string; caption?: string; filena
 
 export type WaInboundMessage = {
   id: string;
-  from: string; // wa_id (international number without +)
+  from?: string; // phone (international, no +) — omitted for some username users
+  from_user_id?: string; // business-scoped user ID (BSUID), always present on new webhook versions
   timestamp: string;
   type: "text" | "interactive" | "image" | "document" | "video" | "audio" | "button" | "location" | string;
   text?: { body: string };
@@ -29,7 +30,7 @@ export type WaWebhookBody = {
       value: {
         messaging_product: "whatsapp";
         metadata: { phone_number_id: string };
-        contacts?: Array<{ wa_id: string; profile?: { name?: string } }>;
+        contacts?: Array<{ wa_id?: string; user_id?: string; profile?: { name?: string } }>;
         messages?: WaInboundMessage[];
         statuses?: Array<{ id: string; status: string; recipient_id: string }>;
       };
@@ -56,8 +57,12 @@ export function extractInbound(body: WaWebhookBody): Inbound[] {
     for (const change of entry.changes ?? []) {
       const v = change.value;
       if (!v?.messages) continue; // status updates (sent/delivered/read) are ignored for now
-      const names = new Map(v.contacts?.map((c) => [c.wa_id, c.profile?.name]) ?? []);
+      const contacts = v.contacts ?? [];
       for (const m of v.messages) {
+        // Prefer the phone number; fall back to the BSUID when WhatsApp hides the number.
+        const c = contacts.find((x) => (m.from && x.wa_id === m.from) || (m.from_user_id && x.user_id === m.from_user_id)) ?? (contacts.length === 1 ? contacts[0] : undefined);
+        const waId = m.from ?? c?.wa_id ?? m.from_user_id ?? c?.user_id;
+        if (!waId) { console.warn("[whatsapp] inbound without sender id", m.id); continue; }
         const i = m.interactive;
         const reply = i?.list_reply ?? i?.button_reply;
         const mediaKind = (["image", "document", "video", "audio"] as const).find((k) => m[k]);
@@ -67,8 +72,8 @@ export function extractInbound(body: WaWebhookBody): Inbound[] {
         }
         out.push({
           waMessageId: m.id,
-          waId: m.from,
-          profileName: names.get(m.from),
+          waId,
+          profileName: c?.profile?.name,
           type: m.type,
           text: m.text?.body ?? reply?.title ?? m.button?.text ?? m[mediaKind ?? "image"]?.caption,
           replyId: reply?.id ?? m.button?.payload,
