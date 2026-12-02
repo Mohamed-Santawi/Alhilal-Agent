@@ -1,102 +1,87 @@
-import Image from "next/image";
+import type { Metadata } from "next";
+import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "هلال الشرق للتجارة | Hilal Alsharq Trading",
+  description: "هلال الشرق للتجارة — استيراد وشحن من الصين إلى السعودية: شحن جوي وبحري حتى الباب، البحث عن المصانع والتوريد، والاستشارات الجمركية، وتصميم المواقع وأتمتة الأعمال.",
+};
+
+const WHATSAPP = "966550481873";
+const PHONE = "+966 55 595 9362";       // business phone (same as in Meta Business)
+const LANDLINE = "+966 13 820 4707";
+const EMAIL = "alderbas777@gmail.com";
+
+const SERVICES = [
+  { icon: "✈️", title: "الشحن الجوي", text: "شحن سريع من مستودعاتنا في الصين إلى باب العميل في السعودية، مع التخليص الجمركي." },
+  { icon: "🚢", title: "الشحن البحري", text: "شحن جزئي (LCL) وحاويات كاملة 20 و40 قدم ومبرّدة، من الصين إلى موانئ الدمام وجدة والرياض الجاف." },
+  { icon: "🔎", title: "البحث عن المصانع والتوريد", text: "نبحث لك عن مصانع موثوقة، ونقارن العروض، ونتفاوض، ونتابع الإنتاج والجودة حتى الشحن." },
+  { icon: "⚖️", title: "الاستشارات الجمركية", text: "الاستشارات في قضايا اللجان الجمركية، والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير." },
+  { icon: "💻", title: "تصميم وبرمجة المواقع", text: "مواقع الشركات والمتاجر الإلكترونية ولوحات التحكم والأنظمة الإدارية على الويب، سريعة ومتوافقة مع الجوال ومحركات البحث." },
+  { icon: "🤖", title: "الأتمتة والبوتات الذكية", text: "بوتات واتساب بالذكاء الاصطناعي لخدمة العملاء والمبيعات، وأتمتة المهام المتكررة وربط أنظمتك ببعضها." },
+];
 
 export default function Home() {
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
+    <div dir="rtl" lang="ar" className="min-h-screen bg-[#F8F6F0] text-slate-800">
+      <header className="bg-[#0B1B3A] text-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4">
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/logo.png" alt="هلال الشرق للتجارة" width={52} height={52} className="h-[52px] w-[52px] rounded-xl border-2 border-[#D4AF5A] bg-[#FCF9F1]" />
+            <div>
+              <p className="text-lg font-bold text-[#E9C77B]">هلال الشرق للتجارة</p>
+              <p className="text-xs tracking-wider text-[#C9A55A]" dir="ltr">HILAL ALSHARQ TRADING CO., LTD</p>
+            </div>
+          </div>
+          <a href={`https://wa.me/${WHATSAPP}`} className="rounded-xl bg-[#D4AF5A] px-4 py-2 text-sm font-bold text-[#0B1B3A]">تواصل عبر واتساب</a>
+        </div>
+        <div className="mx-auto max-w-5xl px-5 pb-14 pt-8">
+          <h1 className="text-3xl font-bold leading-snug md:text-4xl">الاستيراد والشحن من الصين إلى السعودية<br /><span className="text-[#E9C77B]">من المصنع حتى باب منزلك</span></h1>
+          <p className="mt-4 max-w-2xl leading-8 text-slate-300">
+            شحن جوي وبحري شامل التخليص الجمركي، والبحث عن المصانع الموثوقة، ومتابعة الطلب خطوة بخطوة عبر واتساب.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <a href={`https://wa.me/${WHATSAPP}`} className="rounded-xl bg-gradient-to-l from-[#B8923B] to-[#E0BE6E] px-6 py-3 font-bold text-[#0B1B3A]">احسب سعر شحنتك</a>
+            <a href={`tel:${PHONE.replace(/\s/g, "")}`} className="rounded-xl border border-[#D4AF5A] px-6 py-3 font-bold text-[#E9C77B]" dir="ltr">{PHONE}</a>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-5 py-12">
+        <h2 className="mb-6 border-r-4 border-[#D4AF5A] pr-3 text-2xl font-bold text-[#0B1B3A]">خدماتنا</h2>
+        <div className="grid gap-4 md:grid-cols-2">
+          {SERVICES.map((s) => (
+            <div key={s.title} className="rounded-2xl border border-[#E8D9B0] bg-white p-5 shadow-sm">
+              <div className="text-3xl">{s.icon}</div>
+              <h3 className="mt-2 text-lg font-bold text-[#0B1B3A]">{s.title}</h3>
+              <p className="mt-1 leading-7 text-slate-600">{s.text}</p>
+            </div>
+          ))}
+        </div>
+
+        <h2 className="mb-6 mt-12 border-r-4 border-[#D4AF5A] pr-3 text-2xl font-bold text-[#0B1B3A]">كيف نعمل</h2>
+        <ol className="grid gap-3 md:grid-cols-4">
+          {["تراسلنا على واتساب وتحسب سعر الشحن فوراً", "ترسل البضاعة لمستودعنا في الصين أو نوردها لك", "نشحن ونخلّص الجمارك ونتابعك بكل مرحلة", "تستلم شحنتك على باب منزلك"].map((t, i) => (
+            <li key={t} className="rounded-2xl bg-white p-4 shadow-sm">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#0B1B3A] font-bold text-[#E9C77B]">{i + 1}</span>
+              <p className="mt-2 leading-7">{t}</p>
+            </li>
+          ))}
         </ol>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
+        <section className="mt-12 rounded-2xl bg-[#0B1B3A] p-6 text-white">
+          <h2 className="text-xl font-bold text-[#E9C77B]">تواصل معنا</h2>
+          <ul className="mt-3 space-y-2 leading-7">
+            <li>📍 الدمام — المملكة العربية السعودية</li>
+            <li>📞 <a href={`tel:${PHONE.replace(/\s/g, "")}`} dir="ltr" className="underline">{PHONE}</a> · <a href={`tel:${LANDLINE.replace(/\s/g, "")}`} dir="ltr" className="underline">{LANDLINE}</a></li>
+            <li>💬 واتساب: <a href={`https://wa.me/${WHATSAPP}`} dir="ltr" className="underline">+{WHATSAPP}</a></li>
+            <li>✉️ <a href={`mailto:${EMAIL}`} dir="ltr" className="underline">{EMAIL}</a></li>
+          </ul>
+        </section>
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
+
+      <footer className="border-t border-[#E8D9B0] py-6 text-center text-sm text-slate-500">
+        © {new Date().getFullYear()} مؤسسة الهلال الشرق التجارية · <Link href="/privacy" className="underline">سياسة الخصوصية</Link>
       </footer>
     </div>
   );

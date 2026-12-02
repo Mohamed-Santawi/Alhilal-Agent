@@ -1,13 +1,18 @@
 import { db } from "../supabase";
 import { wa } from "../whatsapp/send";
 
-// 17 service rows > WhatsApp's 10-row limit → two levels: groups first, then services.
+// 19 service rows > WhatsApp's 10-row limit → two levels: groups first, then services.
 export const GROUPS = {
   sourcing:            { title: "التوريد والفحص",        desc: "تسعيرة، مصانع، توريد متكامل، فحص، دراسة خط إنتاج" },
   shipping_compliance: { title: "الشحن والامتثال",       desc: "شحن جزئي وحاويات، سابر، هيئة الغذاء والدواء، تخليص" },
   legal:               { title: "الخدمات القانونية",     desc: "استشارات جمركية: اللجان الجمركية ومخالفات الغذاء والدواء والاستيراد",
     intro: "⚖️ *الخدمات القانونية*\nتقديم الاستشارات الجمركية في قضايا اللجان الجمركية والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير." },
+  tech:                { title: "البرمجة والأتمتة",      desc: "مواقع ومتاجر إلكترونية، بوتات واتساب ذكية، أتمتة الأعمال",
+    intro: "💻 *البرمجة والأتمتة*\nنصمم ونبرمج المواقع والمتاجر الإلكترونية، ونبني بوتات واتساب بالذكاء الاصطناعي، ونؤتمت أعمالك المتكررة." },
 } as const;
+
+/** Department that handles requests for each menu section (default routing otherwise). */
+export const GROUP_DEPARTMENT: Partial<Record<GroupKey, string>> = { tech: "tech" };
 export type GroupKey = keyof typeof GROUPS;
 
 export const MENU_IDS = {

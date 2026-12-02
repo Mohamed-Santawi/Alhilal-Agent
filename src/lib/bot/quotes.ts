@@ -6,7 +6,7 @@ import { wa } from "../whatsapp/send";
 import { audit, logOutbound, setState, type Conversation, type Customer } from "./repo";
 import { createTask } from "./tasks";
 import { createOrderFromQuote, customerOpenQuotesList, customerOrdersList, orderDetailText, quoteDetail } from "../orders/orders";
-import { NAV_BUTTONS, sendMainMenu } from "./menu";
+import { GROUP_DEPARTMENT, NAV_BUTTONS, sendMainMenu, type GroupKey } from "./menu";
 
 export const QUOTE_LINK_TTL_MIN = 24 * 60; // calculator link: reusable for a day
 export const QUOTE_IDS = {
@@ -97,8 +97,10 @@ export async function requestService(customer: Customer, conv: Conversation, key
   const dup = await db().from("tasks").select("id").eq("customer_id", customer.id).eq("type", "service_request")
     .eq("status", "open").ilike("title", `%${key}%`).gte("created_at", since).limit(1);
   if (!dup.data?.length) {
+    const svc = (await db().from("services").select("menu_group").eq("key", key).maybeSingle()).data;
+    const department = svc ? GROUP_DEPARTMENT[svc.menu_group as GroupKey] : undefined;
     await createTask({
-      customer_id: customer.id, type: "service_request",
+      customer_id: customer.id, type: "service_request", department,
       title: `طلب خدمة «${name}» [${key}] من ${customer.full_name ?? customer.code}`,
     });
     await audit(customer.id, "service.requested", "tasks", undefined, { key, name });

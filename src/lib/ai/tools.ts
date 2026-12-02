@@ -85,7 +85,10 @@ export const TOOL_DEFS: ToolDef[] = [
     function: {
       name: "start_registration",
       description: "عندما يقرر العميل بدء طلب خدمة (غير الشحن): إن كان مسجّلاً يُفتح طلب للفريق مباشرة، وإن لم يكن مسجّلاً يبدأ تسجيل بياناته ثم يُفتح الطلب تلقائياً.",
-      parameters: obj({ service_name: { type: "string", description: "اسم الخدمة التي يريد بدءها" } }, ["service_name"]),
+      parameters: obj({
+        service_name: { type: "string", description: "اسم الخدمة التي يريد بدءها" },
+        service_key: { type: "string", description: "مفتاح الخدمة (key) من list_services إن وُجد، مثل web_dev أو automation" },
+      }, ["service_name"]),
     },
   },
   {
@@ -207,8 +210,9 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
     }
 
     case "list_services": {
-      const r = await db().from("services").select("name_ar, description_ar, pricing, base_price, percentage, menu_group").eq("active", true).order("menu_group").order("sort_order");
+      const r = await db().from("services").select("key, name_ar, description_ar, pricing, base_price, percentage, menu_group").eq("active", true).order("menu_group").order("sort_order");
       return (r.data ?? []).map((s) => ({
+        key: s.key,
         name: s.name_ar,
         ...(s.description_ar ? { about: s.description_ar } : {}),
         ...(s.menu_group === "legal" ? { section: "الخدمات القانونية: تقديم الاستشارات الجمركية في قضايا اللجان الجمركية والاعتراض على مخالفات الهيئة العامة للغذاء والدواء ومخالفات الاستيراد والتصدير." } : {}),
@@ -240,13 +244,14 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
     case "start_registration":
     {
       const name = String(args.service_name ?? "خدمة");
+      const key = /^[a-z0-9_]{2,40}$/.test(String(args.service_key ?? "")) ? String(args.service_key) : "agent";
       if (customer.registration_complete) {
-        await requestService(customer, conv, "agent", name);
+        await requestService(customer, conv, key, name);
         ctx.sent = true;
         ctx.stop = true;
         return { service_request_created: true };
       }
-      conv.state = { ...conv.state, pending_service: { key: "agent", name } };
+      conv.state = { ...conv.state, pending_service: { key, name } };
       await setState(conv.id, conv.state);
       await startRegistration(customer, conv, `لبدء طلب *${String(args.service_name ?? "الخدمة")}*، نحتاج إلى تسجيل بياناتك مرة واحدة فقط.`);
       ctx.sent = true;
