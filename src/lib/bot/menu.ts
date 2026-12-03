@@ -9,8 +9,9 @@ export const GROUPS = {
     intro: "📦 *التوريد والفحص*\nمن طلب التسعيرة حتى فحص البضاعة قبل الشحن، فريقنا في الصين يتابع معك كل التفاصيل ✅",
   },
   shipping_compliance: {
-    icon: "🚢", title: "الشحن والامتثال", desc: "شحن جوي وبحري • حاويات • سابر • الغذاء والدواء • تخليص",
-    intro: "🚢 *الشحن والامتثال*\nنشحن بضاعتك من الصين حتى باب منزلك، ونتولى الشهادات والتخليص الجمركي بالكامل ✅",
+    // Full name «التخليص الجمركي والامتثال» is 25 chars — over WhatsApp's 24-char row-title limit, so the row uses a short form.
+    icon: "🛃", title: "التخليص والامتثال", desc: "التخليص الجمركي • سابر • الغذاء والدواء • شحن جوي وبحري وحاويات",
+    intro: "🛃 *التخليص الجمركي والامتثال*\nنتولى التخليص الجمركي وشهادات سابر وهيئة الغذاء والدواء، ونشحن بضاعتك من الصين حتى باب منزلك ✅",
   },
   legal: {
     icon: "⚖️", title: "الخدمات القانونية", desc: "استشارات جمركية • اللجان الجمركية • مخالفات الغذاء والاستيراد",
@@ -30,10 +31,10 @@ export const GROUP_DEPARTMENT: Partial<Record<GroupKey, string>> = { tech: "tech
 const SERVICE_ROW: Record<string, string> = {
   integrated_sourcing: "🤝 التوريد المتكامل",
   quote_request:       "💲 طلب تسعيرة منتج",
-  factory_1:           "🏭 البحث عن مصنع واحد",
-  factory_3:           "📊 3 مصانع مع مقارنة",
+  factory_1:           "🏭 ربط بمصنع واحد موثوق",
+  factory_3:           "📊 ربط بـ 3 مصانع موثوقة",
   production_study:    "📐 دراسة خط إنتاج",
-  inspection_hilal:    "🔍 فحص بفريق هلال الشرق",
+  inspection_hilal:    "🔍 فحص المصانع والإنتاج",
   inspection_3rd:      "🛡️ فحص بطرف ثالث",
   shipping_lcl:        "✈️ شحن جوي / جزئي LCL",
   shipping_fcl:        "🚢 حاوية كاملة FCL",
@@ -47,6 +48,13 @@ const SERVICE_ROW: Record<string, string> = {
   legal_najiz:         "🏛️ رفع دعوى عبر ناجز",
   web_dev:             "🌐 تصميم وبرمجة المواقع",
   automation:          "🤖 البوتات والأتمتة",
+};
+
+/** Full wording for services whose name doesn't fit the 24-char title — shown in the row description before the price. */
+const SERVICE_DESC: Record<string, string> = {
+  factory_1:        "ربط العميل مع مصنع واحد موثوق",
+  factory_3:        "ربط العميل مع 3 مصانع موثوقة",
+  inspection_hilal: "فحص المصانع والإنتاج داخل مقاطعة غواندونغ",
 };
 
 /** Row titles carry an emoji; strip it when the title is echoed back as the service name. */
@@ -120,6 +128,6 @@ export async function sendGroupMenu(to: string, group: GroupKey) {
   if (r.error) throw r.error;
   const g = GROUPS[group];
   return wa.list(to, `${g.intro}\n\nاختر الخدمة المناسبة لك 👇`, "📋 عرض الخدمات", [
-    { title: `${g.icon} ${g.title}`, rows: r.data.map((s) => ({ id: MENU_IDS.service(s.key), title: SERVICE_ROW[s.key] ?? `▫️ ${s.name_ar}`, description: priceLabel(s) })) },
+    { title: `${g.icon} ${g.title}`, rows: r.data.map((s) => ({ id: MENU_IDS.service(s.key), title: SERVICE_ROW[s.key] ?? `▫️ ${s.name_ar}`, description: SERVICE_DESC[s.key] ? `${SERVICE_DESC[s.key]} • ${priceLabel(s)}` : priceLabel(s) })) },
   ]);
 }

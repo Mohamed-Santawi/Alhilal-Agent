@@ -50,6 +50,8 @@ export async function pickAssignee(department: string | null): Promise<{ id: str
 export async function createTask(t: {
   customer_id: string; type: TaskType; title: string; due_hours?: number; quote_id?: string; order_id?: string; sourcing_id?: string;
   department?: string | null;
+  /** Free text shown to staff on the task (customer's own description of the request). */
+  details?: string;
   /** Extra lines / image for the staff WhatsApp alert (the title is always included). */
   alert?: { text?: string; imageUrl?: string };
 }) {
@@ -62,6 +64,7 @@ export async function createTask(t: {
     quote_id: t.quote_id ?? null,
     order_id: t.order_id ?? null,
     ...(t.sourcing_id ? { sourcing_id: t.sourcing_id } : {}),
+    ...(t.details ? { details: t.details.slice(0, 4000) } : {}),
     department_key: department,
     assigned_to: assignee?.id ?? null,
     due_at: new Date(Date.now() + (t.due_hours ?? 24) * 3600_000).toISOString(),

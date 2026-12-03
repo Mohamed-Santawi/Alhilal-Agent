@@ -21,7 +21,7 @@ export default async function Chat({ params }: { params: Promise<{ id: string }>
   const [msgs, addr, tasks, quotes, staff, orders, services] = await Promise.all([
     db().from("messages").select("id, direction, type, body, payload, created_at, sent_by_staff").eq("conversation_id", id).order("created_at", { ascending: false }).limit(200),
     db().from("addresses").select("*").eq("customer_id", conv.data.customer_id).order("is_default", { ascending: false }).limit(1).maybeSingle(),
-    db().from("tasks").select("id, type, title, status, created_at").eq("customer_id", conv.data.customer_id).in("status", ["open", "in_progress"]).order("created_at", { ascending: false }),
+    db().from("tasks").select("id, type, title, details, status, created_at").eq("customer_id", conv.data.customer_id).in("status", ["open", "in_progress"]).order("created_at", { ascending: false }),
     db().from("shipping_quotes").select("id, code, kind, status, total, created_at").eq("customer_id", conv.data.customer_id).order("created_at", { ascending: false }).limit(8),
     db().from("staff").select("id, full_name"),
     db().from("orders").select("id, code, title, status, stage, total_amount, order_stages(name_ar)").eq("customer_id", conv.data.customer_id).order("created_at", { ascending: false }).limit(8),
@@ -123,6 +123,7 @@ export default async function Chat({ params }: { params: Promise<{ id: string }>
               <li key={t.id} className="rounded-lg bg-slate-50 p-2 text-sm">
                 <Badge tone="gold">{TASK_TYPE_AR[t.type] ?? t.type}</Badge>
                 <p className="mt-1 text-xs leading-5 text-slate-600">{t.title}</p>
+                {t.details && <p className="mt-1 whitespace-pre-line rounded bg-[#FBF6E9] px-2 py-1 text-xs leading-5 text-slate-700">📝 {t.details}</p>}
               </li>
             ))}
           </ul>

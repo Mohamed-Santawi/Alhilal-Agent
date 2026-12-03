@@ -1,6 +1,7 @@
 import type { Inbound } from "../whatsapp/types";
 import { wa } from "../whatsapp/send";
 import { getOrCreateConversation, getOrCreateCustomer, logInbound, logOutbound, setState } from "./repo";
+import { isTechService, sendTechLink } from "./tech";
 import { GROUPS, MENU_IDS, sendGroupMenu, sendMainMenu, stripIcon, WELCOME_NEW, type GroupKey } from "./menu";
 import { registrationSummary, saveRegistration } from "./registration";
 import { handleChatRegistration, startRegistration } from "./registration-chat";
@@ -82,6 +83,7 @@ export async function handleIncoming(msg: Inbound) {
     const svcName = stripIcon(msg.text ?? "") || key;
     if (key === "shipping_lcl" || key === "shipping_fcl") return sendQuoteLink(customer, conv); // shipping → calculator first
     if (isSourcingService(key)) return sendSourcingLink(customer, conv); // factory search → sourcing form
+    if (isTechService(key)) return sendTechLink(customer, conv, key); // web dev / automation → short form, no registration
     if (!customer.registration_complete) {
       conv.state = { ...conv.state, pending_service: { key, name: svcName } };
       await setState(conv.id, conv.state);

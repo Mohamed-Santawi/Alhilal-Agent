@@ -1,4 +1,5 @@
 import { db } from "../supabase";
+import { isTechService, sendTechLink } from "../bot/tech";
 import { wa } from "../whatsapp/send";
 import { getShippingSettings, listCategoryOptions, listContainerOptions, listMainCities } from "../shipping/repo";
 import { createAndSendQuote } from "../shipping/quote-service";
@@ -245,6 +246,12 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolCtx): Prom
     {
       const name = String(args.service_name ?? "خدمة");
       const key = /^[a-z0-9_]{2,40}$/.test(String(args.service_key ?? "")) ? String(args.service_key) : "agent";
+      if (isTechService(key)) { // web dev / automation: short form (name + description), no full registration
+        await sendTechLink(customer, conv, key);
+        ctx.sent = true;
+        ctx.stop = true;
+        return { form_link_sent: true };
+      }
       if (customer.registration_complete) {
         await requestService(customer, conv, key, name);
         ctx.sent = true;

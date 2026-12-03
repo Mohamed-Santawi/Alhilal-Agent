@@ -8,7 +8,7 @@ import { AutoRefresh } from "../../live";
 import { Badge, Empty, PageTitle, stamp, Tabs, when } from "../bits";
 
 type Task = {
-  id: string; type: string; title: string; status: string; note: string | null; due_at: string | null; created_at: string; done_at: string | null;
+  id: string; type: string; title: string; details: string | null; status: string; note: string | null; due_at: string | null; created_at: string; done_at: string | null;
   assigned_to: string | null; done_by: string | null; quote_id: string | null; order_id: string | null; sourcing_id: string | null; department_key: string | null;
   customers: { code: string; full_name: string | null; wa_id: string; conversations: { id: string } | { id: string }[] | null } | null;
 };
@@ -22,7 +22,7 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
   ]);
 
   let q = db().from("tasks")
-    .select("id, type, title, status, note, due_at, created_at, done_at, assigned_to, done_by, quote_id, order_id, sourcing_id, department_key, customers(code, full_name, wa_id, conversations(id))")
+    .select("id, type, title, details, status, note, due_at, created_at, done_at, assigned_to, done_by, quote_id, order_id, sourcing_id, department_key, customers(code, full_name, wa_id, conversations(id))")
     .limit(200);
   q = s === "done" ? q.eq("status", "done").order("done_at", { ascending: false }) : q.in("status", ["open", "in_progress", "escalated"]).order("due_at", { ascending: true });
   if (t !== "all") q = q.eq("type", t);
@@ -67,6 +67,7 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
                       <span className="text-xs text-slate-400">{when(x.created_at)}</span>
                     </div>
                     <p className="mt-2 text-sm leading-6 text-slate-700">{x.title}</p>
+                    {x.details && <p className="mt-2 whitespace-pre-line rounded-lg border-r-4 border-[#D4AF5A] bg-[#FBF6E9] px-3 py-2 text-sm leading-6 text-slate-700">📝 {x.details}</p>}
                     {x.note && <p className="mt-1 rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-600">📝 {x.note}</p>}
                     <div className="mt-2 flex flex-wrap gap-3 text-xs">
                       {cid && <Link href={`/admin/inbox/${cid}`} className="font-bold text-[#B8923B]">💬 محادثة {x.customers?.full_name ?? x.customers?.code}</Link>}
